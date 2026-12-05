@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Model Calibration | OTHSL</title>
+<style>
+  :root {
+    --bg: #f4efe4;
+    --panel: rgba(255,252,247,0.9);
+    --panel-strong: #fffaf1;
+    --ink: #1f2a1f;
+    --muted: #5f695f;
+    --line: rgba(38,61,41,0.14);
+    --field: #23442b;
+    --accent: #c68a2b;
+    --win: #237744;
+    --loss: #a63f35;
+    --shadow: 0 20px 50px rgba(27,38,29,.12);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: Georgia, "Times New Roman", serif;
+    color: var(--ink);
+    background:
+      radial-gradient(circle at top left, rgba(198,138,43,.16), transparent 32%),
+      radial-gradient(circle at top right, rgba(35,68,43,.2), transparent 28%),
+      var(--bg);
+    min-height: 100vh;
+  }
+
+  /* ── Nav ─────────────────────────────────────────────────────────── */
+  .site-nav {
+    background: rgba(23,52,31,0.97);
+    backdrop-filter: blur(10px);
+    position: sticky; top: 0; z-index: 100;
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+  }
+  .nav-inner {
+    max-width: 1180px; margin: 0 auto; padding: 0 20px;
+    display: flex; align-items: center; gap: 28px; height: 52px;
+  }
+  .nav-brand {
+    color: #f7f2e8; font-weight: 700; font-size: 1.05rem;
+    letter-spacing: -.02em; text-decoration: none; flex-shrink: 0;
+  }
+  .nav-links { display: flex; gap: 2px; list-style: none; padding: 0; margin: 0; }
+  .nav-links a {
+    color: rgba(247,242,232,.72); text-decoration: none; font-size: .88rem;
+    padding: 5px 11px; border-radius: 7px; transition: background .13s, color .13s;
+  }
+  .nav-links a:hover { background: rgba(255,255,255,.1); color: #f7f2e8; }
+  .nav-links a.active { background: rgba(255,255,255,.12); color: #f7f2e8; }
+
+  /* ── Page ───────────────────────────────────────────────────────── */
+  main { max-width: 960px; margin: 0 auto; padding: 36px 20px 60px; }
+
+  .page-header { margin-bottom: 32px; }
+  .page-header h1 { margin: 0 0 6px; font-size: 2rem; letter-spacing: -.04em; }
+  .page-header p { margin: 0; color: var(--muted); font-size: .97rem; line-height: 1.6; }
+
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 24px 28px;
+    box-shadow: var(--shadow);
+    margin-bottom: 28px;
+  }
+
+  .stats-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 16px;
+    margin-bottom: 28px;
+  }
+  .stat-card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 18px 20px;
+    box-shadow: var(--shadow);
+  }
+  .stat-label {
+    font-size: .75rem; text-transform: uppercase; letter-spacing: .07em;
+    color: var(--muted); margin-bottom: 6px;
+  }
+  .stat-value { font-size: 2rem; font-weight: 700; letter-spacing: -.04em; line-height: 1; }
+  .stat-sub { font-size: .8rem; color: var(--muted); margin-top: 4px; }
+
+  h2 { margin: 0 0 6px; font-size: 1.2rem; }
+  .section-sub { color: var(--muted); font-size: .88rem; margin: 0 0 20px; }
+
+  /* ── Canvas chart ───────────────────────────────────────────────── */
+  .chart-wrap { position: relative; }
+  canvas { display: block; width: 100%; max-width: 640px; cursor: crosshair; }
+  #cal-tooltip {
+    position: absolute; pointer-events: none; opacity: 0;
+    background: var(--panel-strong); border: 1px solid var(--line);
+    border-radius: 10px; padding: 8px 12px; font-size: .82rem;
+    box-shadow: 0 4px 20px rgba(27,38,29,.14);
+    transition: opacity .1s;
+    white-space: nowrap;
+  }
+
+  /* ── Week selector ─────────────────────────────────────────────── */
+  .week-selector {
+    display: flex; align-items: center; gap: 14px; margin-bottom: 20px; flex-wrap: wrap;
+  }
+  .week-selector label { font-size: .9rem; white-space: nowrap; }
+  #week-slider { flex: 1; max-width: 320px; accent-color: var(--field); cursor: pointer; }
+  .week-data-info { font-size: .8rem; color: var(--muted); }
+  .flight-size-select {
+    padding: 6px 10px;
+    font-size: .85rem;
+    border: 1px solid rgba(38,61,41,0.3);
+    background: rgba(35,68,43,.05);
+    border-radius: 8px;
+    color: var(--ink);
+  }
+  .outlook-charts {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 20px;
+  }
+  @media (max-width: 640px) { .outlook-charts { grid-template-columns: 1fr; } }
+  .chart-sub-title { font-size: .88rem; font-weight: 700; margin-bottom: 8px; color: var(--ink); }
+  .outlook-tooltip {
+    position: absolute; pointer-events: none; opacity: 0;
+    background: var(--panel-strong); border: 1px solid var(--line);
+    border-radius: 10px; padding: 8px 12px; font-size: .82rem;
+    box-shadow: 0 4px 20px rgba(27,38,29,.14); transition: opacity .1s; white-space: nowrap;
+  }
+
+  /* ── Bucket bars ────────────────────────────────────────────────── */
+  .bucket-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
+    gap: 4px;
+    align-items: end;
+    height: 80px;
+    margin-top: 14px;
+  }
+  .bucket-bar-wrap { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+  .bucket-bar {
+    width: 100%; border-radius: 3px 3px 0 0;
+    background: rgba(35,68,43,.45);
+    transition: background .15s;
+  }
+  .bucket-bar:hover { background: var(--field); }
+  .bucket-label { font-size: .6rem; color: var(--muted); }
+
+  footer { text-align: center; font-size: .82rem; color: var(--muted); margin-top: 40px; }
+  footer a { color: inherit; }
+</style>
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-X533VTFZS5"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date()); gtag('config', 'G-X533VTFZS5');
+</script>
+</head>
+<body>
+
+<nav class="site-nav">
+  <div class="nav-inner">
+    <a href="../" class="nav-brand">OTHSL</a>
+    <ul class="nav-links">
+      <li><a href="../">Home</a></li>
+      <li><a href="../teams/">Find Team</a></li>
+      <li><a href="./" class="active">Model Calibration</a></li>
+      <li><a href="../model-details/">Model Details</a></li>
+    </ul>
+  </div>
+</nav>
+
+<main>
+  <div class="page-header">
+    <h1>Model Calibration</h1>
+    <p>
+      How accurate are the ELO-based win probability estimates?
+      Each game's pre-match ELO ratings are used to predict the outcome, then compared to what actually happened
+      across 66399 historical games.
+    </p>
+    <p style="margin-top:8px">
+      For the full explanation of goal difference, forfeits, card points, and the season simulator, see
+      <a href="../model-details/" style="color:var(--field)">Model Details</a>.
+    </p>
+  </div>
+
+  <div class="stats-row">
+    <div class="stat-card">
+      <div class="stat-label">Brier Score</div>
+      <div class="stat-value">0.179</div>
+      <div class="stat-sub">Lower is better · 0 = perfect · 0.25 = coin flip</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Favorite Win Rate</div>
+      <div class="stat-value">56.9%</div>
+      <div class="stat-sub">Games where the higher-ELO side won outright</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Games Analyzed</div>
+      <div class="stat-value">66,399</div>
+      <div class="stat-sub">Non-forfeit games across all historical seasons</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Season-Start Regression</div>
+      <div class="stat-value">65%</div>
+      <div class="stat-sub">Win probability pulled toward 50% at game 0, fading to 0% by game 6</div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Calibration Curve</h2>
+    <p class="section-sub">
+      Each dot is a bucket of games grouped by predicted win probability.
+      The diagonal line is perfect calibration — dots above mean the model underestimates; dots below mean it overestimates.
+      Dot size reflects number of games in that bucket.
+    </p>
+    <div class="chart-wrap">
+      <canvas id="cal-canvas" width="640" height="420"></canvas>
+      <div id="cal-tooltip"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Game Count by Predicted Probability</h2>
+    <p class="section-sub">How many games fall into each 5% probability bucket — a well-spread distribution means the model uses its full range.</p>
+    <div class="bucket-grid" id="bucket-grid"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Season Outlook Calibration</h2>
+    <p class="section-sub">
+      At each game-week checkpoint, the simulation predicts each team's chance of promotion or relegation.
+      How well do those predictions match what actually happened across historical seasons?
+      Use the slider to see how calibration improves as more games are played.
+    </p>
+    <div class="week-selector">
+      <label>Week: <strong id="week-display">0</strong></label>
+      <input type="range" id="week-slider" min="0" max="10" value="0" step="1">
+      <span class="week-data-info" id="week-data-info"></span>
+      <label for="flight-size-filter">Flights:</label>
+      <select id="flight-size-filter" class="flight-size-select">
+        <option value="all">All sizes</option>
+        <option value="small">4-5 teams</option>
+        <option value="medium">6 teams</option>
+        <option value="large">7-9 teams</option>
+      </select>
+    </div>
+    <div class="outlook-charts">
+      <div>
+        <div class="chart-sub-title">Promotion Calibration</div>
+        <div class="chart-wrap">
+          <canvas id="promo-canvas"></canvas>
+          <div class="outlook-tooltip" id="promo-tooltip"></div>
+        </div>
+      </div>
+      <div>
+        <div class="chart-sub-title">Relegation Calibration</div>
+        <div class="chart-wrap">
+          <canvas id="relg-canvas"></canvas>
+          <div class="outlook-tooltip" id="relg-tooltip"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<footer>
+  A Khaykin and Kane production. Data from <a href="https://www.othsl.org">othsl.org</a>.
+</footer>
+
+<script>
+const CAL_POINTS = [{"actual": 0.045, "n": 100, "pred": 0.184}, {"actual": 0.073, "n": 525, "pred": 0.23}, {"actual": 0.157, "n": 1511, "pred": 0.279}, {"actual": 0.239, "n": 3409, "pred": 0.327}, {"actual": 0.304, "n": 6206, "pred": 0.377}, {"actual": 0.4, "n": 9340, "pred": 0.426}, {"actual": 0.491, "n": 11706, "pred": 0.476}, {"actual": 0.586, "n": 11978, "pred": 0.524}, {"actual": 0.671, "n": 9478, "pred": 0.574}, {"actual": 0.758, "n": 6376, "pred": 0.623}, {"actual": 0.831, "n": 3590, "pred": 0.672}, {"actual": 0.901, "n": 1593, "pred": 0.721}, {"actual": 0.945, "n": 482, "pred": 0.769}, {"actual": 0.984, "n": 93, "pred": 0.816}];
+
+// ── Calibration curve ──────────────────────────────────────────────
+(function() {
+  const canvas = document.getElementById('cal-canvas');
+  const tooltip = document.getElementById('cal-tooltip');
+  const dpr = window.devicePixelRatio || 1;
+  const W = 640, H = 420;
+  canvas.width  = W * dpr;
+  canvas.height = H * dpr;
+  canvas.style.width  = W + 'px';
+  canvas.style.height = H + 'px';
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+
+  const PAD = { top: 24, right: 24, bottom: 52, left: 56 };
+  const cw = W - PAD.left - PAD.right;
+  const ch = H - PAD.top  - PAD.bottom;
+
+  function px(x, y) {
+    return [PAD.left + x * cw, PAD.top + (1 - y) * ch];
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+
+    // Grid
+    ctx.strokeStyle = 'rgba(38,61,41,0.08)';
+    ctx.lineWidth = 1;
+    for (let v = 0; v <= 10; v++) {
+      const t = v / 10;
+      ctx.beginPath();
+      const [x0,y0] = px(t, 0); const [x1,y1] = px(t, 1);
+      ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+      ctx.beginPath();
+      const [x2,y2] = px(0, t); const [x3,y3] = px(1, t);
+      ctx.moveTo(x2, y2); ctx.lineTo(x3, y3); ctx.stroke();
+    }
+
+    // Confidence band ±0.1
+    ctx.fillStyle = 'rgba(35,68,43,0.05)';
+    ctx.beginPath();
+    const [bx0, by0] = px(0, 0.1);
+    ctx.moveTo(...px(0, 0.1));
+    for (let t = 0; t <= 1; t += 0.01) ctx.lineTo(...px(t, Math.min(1, t + 0.1)));
+    ctx.lineTo(...px(1, 1)); ctx.lineTo(...px(1, 0.9));
+    for (let t = 1; t >= 0; t -= 0.01) ctx.lineTo(...px(t, Math.max(0, t - 0.1)));
+    ctx.lineTo(bx0, by0);
+    ctx.fill();
+
+    // Perfect calibration diagonal
+    ctx.strokeStyle = 'rgba(35,68,43,0.35)';
+    ctx.setLineDash([6, 4]); ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(...px(0,0)); ctx.lineTo(...px(1,1)); ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Axes
+    ctx.strokeStyle = 'rgba(38,61,41,0.3)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(...px(0,0)); ctx.lineTo(...px(1,0)); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(...px(0,0)); ctx.lineTo(...px(0,1)); ctx.stroke();
+
+    // Axis labels
+    ctx.fillStyle = '#5f695f'; ctx.font = '11px Georgia, serif'; ctx.textAlign = 'center';
+    for (let v = 0; v <= 10; v += 2) {
+      const t = v / 10;
+      const [x, y] = px(t, 0);
+      ctx.fillText((t * 100).toFixed(0) + '%', x, y + 18);
+    }
+    ctx.textAlign = 'right';
+    for (let v = 0; v <= 10; v += 2) {
+      const t = v / 10;
+      const [x, y] = px(0, t);
+      ctx.fillText((t * 100).toFixed(0) + '%', x - 8, y + 4);
+    }
+    ctx.save(); ctx.translate(14, PAD.top + ch / 2); ctx.rotate(-Math.PI/2);
+    ctx.textAlign = 'center'; ctx.fillText('Actual win rate', 0, 0); ctx.restore();
+    ctx.textAlign = 'center';
+    ctx.fillText('Predicted win probability', PAD.left + cw / 2, H - 8);
+
+    // Find max n for sizing dots
+    const maxN = Math.max(...CAL_POINTS.map(p => p.n), 1);
+    const minR = 5, maxR = 18;
+
+    // Actual calibration dots
+    for (const pt of CAL_POINTS) {
+      const [cx, cy] = px(pt.pred, pt.actual);
+      const r = minR + (pt.n / maxN) * (maxR - minR);
+      // Glow
+      const grd = ctx.createRadialGradient(cx, cy, 0, cx, cy, r * 1.8);
+      grd.addColorStop(0, 'rgba(35,119,68,0.22)');
+      grd.addColorStop(1, 'rgba(35,119,68,0)');
+      ctx.beginPath(); ctx.arc(cx, cy, r * 1.8, 0, Math.PI * 2);
+      ctx.fillStyle = grd; ctx.fill();
+      // Dot
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = '#237744'; ctx.fill();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke();
+    }
+  }
+
+  draw();
+
+  // Tooltip on hover
+  canvas.addEventListener('mousemove', e => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    const maxN = Math.max(...CAL_POINTS.map(p => p.n), 1);
+    let hit = null;
+    for (const pt of CAL_POINTS) {
+      const [cx, cy] = px(pt.pred, pt.actual);
+      const r = 5 + (pt.n / maxN) * 13 + 4;
+      if (Math.hypot(mx - cx, my - cy) < r) { hit = pt; break; }
+    }
+    if (hit) {
+      tooltip.style.opacity = '1';
+      tooltip.innerHTML = `<strong>${(hit.pred*100).toFixed(0)}% predicted</strong> → ${(hit.actual*100).toFixed(1)}% actual<br><span style="color:var(--muted)">${hit.n.toLocaleString()} games</span>`;
+      const tw = tooltip.offsetWidth, th = tooltip.offsetHeight;
+      let lx = e.clientX - rect.left + 14, ly = e.clientY - rect.top - th / 2;
+      if (lx + tw > W) lx = e.clientX - rect.left - tw - 14;
+      tooltip.style.left = lx + 'px'; tooltip.style.top = ly + 'px';
+    } else {
+      tooltip.style.opacity = '0';
+    }
+  });
+  canvas.addEventListener('mouseleave', () => { tooltip.style.opacity = '0'; });
+})();
+
+const SEASON_CAL = {"0": {"all": {"promo": [{"actual": 0.19, "flight_equiv": 24.99, "n": 179, "pred": 0.039}, {"actual": 0.139, "flight_equiv": 197.88, "n": 1392, "pred": 0.16}, {"actual": 0.217, "flight_equiv": 648.16, "n": 4262, "pred": 0.249}, {"actual": 0.341, "flight_equiv": 706.01, "n": 4390, "pred": 0.341}, {"actual": 0.476, "flight_equiv": 353.59, "n": 2148, "pred": 0.436}, {"actual": 0.626, "flight_equiv": 90.7, "n": 540, "pred": 0.532}, {"actual": 0.703, "flight_equiv": 12.28, "n": 74, "pred": 0.632}, {"actual": 0.538, "flight_equiv": 2.28, "n": 13, "pred": 0.74}, {"actual": 0.667, "flight_equiv": 0.95, "n": 6, "pred": 0.85}], "relg": [{"actual": 0.119, "flight_equiv": 25.13, "n": 176, "pred": 0.063}, {"actual": 0.126, "flight_equiv": 216.42, "n": 1462, "pred": 0.16}, {"actual": 0.238, "flight_equiv": 680.65, "n": 4442, "pred": 0.249}, {"actual": 0.347, "flight_equiv": 709.81, "n": 4448, "pred": 0.341}, {"actual": 0.47, "flight_equiv": 329.76, "n": 2014, "pred": 0.434}, {"actual": 0.554, "flight_equiv": 62.26, "n": 379, "pred": 0.529}, {"actual": 0.542, "flight_equiv": 7.43, "n": 48, "pred": 0.634}, {"actual": 0.529, "flight_equiv": 2.58, "n": 17, "pred": 0.745}, {"actual": 0.4, "flight_equiv": 1.55, "n": 10, "pred": 0.826}, {"actual": 0.444, "flight_equiv": 1.4, "n": 9, "pred": 0.95}]}, "large": {"promo": [{"actual": 0.176, "flight_equiv": 17.79, "n": 136, "pred": 0.037}, {"actual": 0.128, "flight_equiv": 106.71, "n": 846, "pred": 0.157}, {"actual": 0.21, "flight_equiv": 197.49, "n": 1565, "pred": 0.243}, {"actual": 0.382, "flight_equiv": 96.67, "n": 761, "pred": 0.334}, {"actual": 0.531, "flight_equiv": 29.41, "n": 228, "pred": 0.434}, {"actual": 0.532, "flight_equiv": 8.23, "n": 62, "pred": 0.532}, {"actual": 0.625, "flight_equiv": 2.14, "n": 16, "pred": 0.644}], "relg": [{"actual": 0.111, "flight_equiv": 17.75, "n": 135, "pred": 0.061}, {"actual": 0.137, "flight_equiv": 101.29, "n": 801, "pred": 0.158}, {"actual": 0.24, "flight_equiv": 206.85, "n": 1638, "pred": 0.244}, {"actual": 0.362, "flight_equiv": 104.49, "n": 825, "pred": 0.333}, {"actual": 0.49, "flight_equiv": 19.93, "n": 155, "pred": 0.432}, {"actual": 0.462, "flight_equiv": 3.39, "n": 26, "pred": 0.535}, {"actual": 0.2, "flight_equiv": 2.77, "n": 20, "pred": 0.646}, {"actual": 0.444, "flight_equiv": 1.25, "n": 9, "pred": 0.756}, {"actual": 0.4, "flight_equiv": 0.71, "n": 5, "pred": 0.816}]}, "medium": {"promo": [{"actual": 0.214, "flight_equiv": 7.0, "n": 42, "pred": 0.048}, {"actual": 0.157, "flight_equiv": 90.17, "n": 541, "pred": 0.166}, {"actual": 0.223, "flight_equiv": 443.67, "n": 2662, "pred": 0.252}, {"actual": 0.333, "flight_equiv": 583.83, "n": 3503, "pred": 0.342}, {"actual": 0.47, "flight_equiv": 302.33, "n": 1814, "pred": 0.436}, {"actual": 0.634, "flight_equiv": 69.67, "n": 418, "pred": 0.53}, {"actual": 0.76, "flight_equiv": 8.33, "n": 50, "pred": 0.628}, {"actual": 0.429, "flight_equiv": 1.17, "n": 7, "pred": 0.74}], "relg": [{"actual": 0.192, "flight_equiv": 4.33, "n": 26, "pred": 0.067}, {"actual": 0.122, "flight_equiv": 87.33, "n": 524, "pred": 0.165}, {"actual": 0.234, "flight_equiv": 440.5, "n": 2643, "pred": 0.253}, {"actual": 0.342, "flight_equiv": 598.67, "n": 3592, "pred": 0.343}, {"actual": 0.468, "flight_equiv": 309.83, "n": 1859, "pred": 0.434}, {"actual": 0.562, "flight_equiv": 58.67, "n": 352, "pred": 0.529}, {"actual": 0.786, "flight_equiv": 4.67, "n": 28, "pred": 0.625}, {"actual": 0.625, "flight_equiv": 1.33, "n": 8, "pred": 0.732}, {"actual": 0.4, "flight_equiv": 0.83, "n": 5, "pred": 0.836}, {"actual": 0.2, "flight_equiv": 0.83, "n": 5, "pred": 0.966}]}, "small": {"promo": [{"actual": 0.2, "flight_equiv": 1.0, "n": 5, "pred": 0.164}, {"actual": 0.143, "flight_equiv": 7.0, "n": 35, "pred": 0.26}, {"actual": 0.317, "flight_equiv": 25.5, "n": 126, "pred": 0.353}, {"actual": 0.462, "flight_equiv": 21.85, "n": 106, "pred": 0.442}, {"actual": 0.667, "flight_equiv": 12.8, "n": 60, "pred": 0.544}, {"actual": 0.5, "flight_equiv": 1.8, "n": 8, "pred": 0.634}], "relg": [{"actual": 0.067, "flight_equiv": 3.05, "n": 15, "pred": 0.073}, {"actual": 0.073, "flight_equiv": 27.8, "n": 137, "pred": 0.154}, {"actual": 0.28, "flight_equiv": 33.3, "n": 161, "pred": 0.234}, {"actual": 0.484, "flight_equiv": 6.65, "n": 31, "pred": 0.338}]}}, "1": {"all": {"promo": [{"actual": 0.086, "flight_equiv": 121.65, "n": 857, "pred": 0.06}, {"actual": 0.108, "flight_equiv": 463.76, "n": 3028, "pred": 0.149}, {"actual": 0.207, "flight_equiv": 433.23, "n": 2746, "pred": 0.242}, {"actual": 0.336, "flight_equiv": 331.25, "n": 2118, "pred": 0.343}, {"actual": 0.477, "flight_equiv": 323.43, "n": 2044, "pred": 0.445}, {"actual": 0.606, "flight_equiv": 253.27, "n": 1554, "pred": 0.54}, {"actual": 0.713, "flight_equiv": 87.6, "n": 523, "pred": 0.634}, {"actual": 0.773, "flight_equiv": 18.67, "n": 110, "pred": 0.732}, {"actual": 0.684, "flight_equiv": 3.14, "n": 19, "pred": 0.828}, {"actual": 0.833, "flight_equiv": 1.01, "n": 6, "pred": 0.948}], "relg": [{"actual": 0.054, "flight_equiv": 151.93, "n": 1041, "pred": 0.064}, {"actual": 0.114, "flight_equiv": 480.0, "n": 3079, "pred": 0.147}, {"actual": 0.23, "flight_equiv": 370.13, "n": 2355, "pred": 0.243}, {"actual": 0.354, "flight_equiv": 363.0, "n": 2343, "pred": 0.345}, {"actual": 0.462, "flight_equiv": 361.1, "n": 2274, "pred": 0.443}, {"actual": 0.586, "flight_equiv": 227.17, "n": 1400, "pred": 0.538}, {"actual": 0.693, "flight_equiv": 69.46, "n": 424, "pred": 0.632}, {"actual": 0.63, "flight_equiv": 7.46, "n": 46, "pred": 0.73}, {"actual": 0.684, "flight_equiv": 2.92, "n": 19, "pred": 0.833}, {"actual": 0.75, "flight_equiv": 3.83, "n": 24, "pred": 0.953}]}, "large": {"promo": [{"actual": 0.084, "flight_equiv": 69.41, "n": 545, "pred": 0.058}, {"actual": 0.101, "flight_equiv": 131.41, "n": 1041, "pred": 0.143}, {"actual": 0.207, "flight_equiv": 85.26, "n": 673, "pred": 0.242}, {"actual": 0.322, "flight_equiv": 77.23, "n": 609, "pred": 0.344}, {"actual": 0.514, "flight_equiv": 61.41, "n": 484, "pred": 0.44}, {"actual": 0.698, "flight_equiv": 25.36, "n": 199, "pred": 0.536}, {"actual": 0.689, "flight_equiv": 5.91, "n": 45, "pred": 0.634}, {"actual": 0.533, "flight_equiv": 2.04, "n": 15, "pred": 0.732}, {"actual": 0.833, "flight_equiv": 0.82, "n": 6, "pred": 0.827}], "relg": [{"actual": 0.053, "flight_equiv": 79.11, "n": 622, "pred": 0.063}, {"actual": 0.113, "flight_equiv": 115.55, "n": 913, "pred": 0.141}, {"actual": 0.254, "flight_equiv": 82.35, "n": 650, "pred": 0.247}, {"actual": 0.355, "flight_equiv": 93.2, "n": 737, "pred": 0.343}, {"actual": 0.48, "flight_equiv": 60.05, "n": 475, "pred": 0.44}, {"actual": 0.562, "flight_equiv": 20.47, "n": 160, "pred": 0.53}, {"actual": 0.649, "flight_equiv": 4.93, "n": 37, "pred": 0.632}, {"actual": 0.125, "flight_equiv": 1.12, "n": 8, "pred": 0.729}, {"actual": 0.778, "flight_equiv": 1.25, "n": 9, "pred": 0.828}, {"actual": 0.714, "flight_equiv": 0.96, "n": 7, "pred": 0.939}]}, "medium": {"promo": [{"actual": 0.082, "flight_equiv": 50.83, "n": 305, "pred": 0.065}, {"actual": 0.112, "flight_equiv": 325.5, "n": 1953, "pred": 0.151}, {"actual": 0.21, "flight_equiv": 334.17, "n": 2005, "pred": 0.242}, {"actual": 0.345, "flight_equiv": 240.67, "n": 1444, "pred": 0.343}, {"actual": 0.464, "flight_equiv": 251.67, "n": 1510, "pred": 0.447}, {"actual": 0.59, "flight_equiv": 217.67, "n": 1306, "pred": 0.54}, {"actual": 0.727, "flight_equiv": 71.33, "n": 428, "pred": 0.634}, {"actual": 0.766, "flight_equiv": 12.83, "n": 77, "pred": 0.73}, {"actual": 0.6, "flight_equiv": 1.67, "n": 10, "pred": 0.83}], "relg": [{"actual": 0.062, "flight_equiv": 56.17, "n": 337, "pred": 0.07}, {"actual": 0.115, "flight_equiv": 346.0, "n": 2076, "pred": 0.15}, {"actual": 0.222, "flight_equiv": 269.33, "n": 1616, "pred": 0.242}, {"actual": 0.349, "flight_equiv": 258.5, "n": 1551, "pred": 0.346}, {"actual": 0.456, "flight_equiv": 295.5, "n": 1773, "pred": 0.445}, {"actual": 0.589, "flight_equiv": 206.5, "n": 1239, "pred": 0.539}, {"actual": 0.699, "flight_equiv": 64.33, "n": 386, "pred": 0.632}, {"actual": 0.737, "flight_equiv": 6.33, "n": 38, "pred": 0.73}, {"actual": 0.6, "flight_equiv": 1.67, "n": 10, "pred": 0.837}, {"actual": 0.75, "flight_equiv": 2.67, "n": 16, "pred": 0.956}]}, "small": {"promo": [{"actual": 0.429, "flight_equiv": 1.4, "n": 7, "pred": 0.041}, {"actual": 0.088, "flight_equiv": 6.85, "n": 34, "pred": 0.15}, {"actual": 0.118, "flight_equiv": 13.8, "n": 68, "pred": 0.242}, {"actual": 0.262, "flight_equiv": 13.35, "n": 65, "pred": 0.347}, {"actual": 0.52, "flight_equiv": 10.35, "n": 50, "pred": 0.443}, {"actual": 0.673, "flight_equiv": 10.25, "n": 49, "pred": 0.542}, {"actual": 0.62, "flight_equiv": 10.35, "n": 50, "pred": 0.641}, {"actual": 1.0, "flight_equiv": 3.8, "n": 18, "pred": 0.741}], "relg": [{"actual": 0.024, "flight_equiv": 16.65, "n": 82, "pred": 0.049}, {"actual": 0.089, "flight_equiv": 18.45, "n": 90, "pred": 0.143}, {"actual": 0.213, "flight_equiv": 18.45, "n": 89, "pred": 0.245}, {"actual": 0.473, "flight_equiv": 11.3, "n": 55, "pred": 0.339}, {"actual": 0.538, "flight_equiv": 5.55, "n": 26, "pred": 0.438}]}}, "10": {"all": {"promo": [{"actual": 0.012, "flight_equiv": 1212.05, "n": 7812, "pred": 0.003}, {"actual": 0.181, "flight_equiv": 43.43, "n": 281, "pred": 0.144}, {"actual": 0.243, "flight_equiv": 32.6, "n": 210, "pred": 0.241}, {"actual": 0.327, "flight_equiv": 33.37, "n": 214, "pred": 0.345}, {"actual": 0.442, "flight_equiv": 27.28, "n": 172, "pred": 0.445}, {"actual": 0.568, "flight_equiv": 27.56, "n": 176, "pred": 0.544}, {"actual": 0.647, "flight_equiv": 29.6, "n": 190, "pred": 0.644}, {"actual": 0.753, "flight_equiv": 25.75, "n": 166, "pred": 0.745}, {"actual": 0.816, "flight_equiv": 36.9, "n": 239, "pred": 0.847}, {"actual": 0.972, "flight_equiv": 503.46, "n": 3152, "pred": 0.995}], "relg": [{"actual": 0.007, "flight_equiv": 1220.86, "n": 7849, "pred": 0.002}, {"actual": 0.131, "flight_equiv": 45.16, "n": 291, "pred": 0.142}, {"actual": 0.273, "flight_equiv": 31.83, "n": 205, "pred": 0.245}, {"actual": 0.332, "flight_equiv": 33.94, "n": 217, "pred": 0.344}, {"actual": 0.414, "flight_equiv": 30.91, "n": 198, "pred": 0.441}, {"actual": 0.585, "flight_equiv": 29.55, "n": 188, "pred": 0.548}, {"actual": 0.658, "flight_equiv": 28.99, "n": 184, "pred": 0.649}, {"actual": 0.745, "flight_equiv": 28.88, "n": 184, "pred": 0.746}, {"actual": 0.785, "flight_equiv": 35.64, "n": 228, "pred": 0.847}, {"actual": 0.986, "flight_equiv": 486.23, "n": 3068, "pred": 0.995}]}, "large": {"promo": [{"actual": 0.018, "flight_equiv": 305.38, "n": 2410, "pred": 0.003}, {"actual": 0.247, "flight_equiv": 11.25, "n": 89, "pred": 0.149}, {"actual": 0.154, "flight_equiv": 8.25, "n": 65, "pred": 0.235}, {"actual": 0.333, "flight_equiv": 7.57, "n": 60, "pred": 0.351}, {"actual": 0.405, "flight_equiv": 5.38, "n": 42, "pred": 0.449}, {"actual": 0.612, "flight_equiv": 6.2, "n": 49, "pred": 0.544}, {"actual": 0.566, "flight_equiv": 6.73, "n": 53, "pred": 0.645}, {"actual": 0.769, "flight_equiv": 6.57, "n": 52, "pred": 0.743}, {"actual": 0.857, "flight_equiv": 9.68, "n": 77, "pred": 0.845}, {"actual": 0.937, "flight_equiv": 84.99, "n": 668, "pred": 0.995}], "relg": [{"actual": 0.009, "flight_equiv": 306.38, "n": 2417, "pred": 0.002}, {"actual": 0.136, "flight_equiv": 11.11, "n": 88, "pred": 0.141}, {"actual": 0.241, "flight_equiv": 7.27, "n": 58, "pred": 0.245}, {"actual": 0.379, "flight_equiv": 7.34, "n": 58, "pred": 0.348}, {"actual": 0.396, "flight_equiv": 6.68, "n": 53, "pred": 0.439}, {"actual": 0.511, "flight_equiv": 5.95, "n": 47, "pred": 0.545}, {"actual": 0.565, "flight_equiv": 5.86, "n": 46, "pred": 0.651}, {"actual": 0.778, "flight_equiv": 5.68, "n": 45, "pred": 0.743}, {"actual": 0.75, "flight_equiv": 7.57, "n": 60, "pred": 0.847}, {"actual": 0.986, "flight_equiv": 88.16, "n": 693, "pred": 0.994}]}, "medium": {"promo": [{"actual": 0.009, "flight_equiv": 871.67, "n": 5230, "pred": 0.003}, {"actual": 0.154, "flight_equiv": 31.33, "n": 188, "pred": 0.141}, {"actual": 0.291, "flight_equiv": 23.5, "n": 141, "pred": 0.244}, {"actual": 0.327, "flight_equiv": 25.0, "n": 150, "pred": 0.343}, {"actual": 0.452, "flight_equiv": 21.0, "n": 126, "pred": 0.444}, {"actual": 0.556, "flight_equiv": 20.67, "n": 124, "pred": 0.544}, {"actual": 0.676, "flight_equiv": 22.67, "n": 136, "pred": 0.643}, {"actual": 0.736, "flight_equiv": 18.33, "n": 110, "pred": 0.747}, {"actual": 0.79, "flight_equiv": 26.17, "n": 157, "pred": 0.849}, {"actual": 0.981, "flight_equiv": 394.67, "n": 2368, "pred": 0.996}], "relg": [{"actual": 0.007, "flight_equiv": 865.33, "n": 5192, "pred": 0.003}, {"actual": 0.126, "flight_equiv": 33.0, "n": 198, "pred": 0.143}, {"actual": 0.283, "flight_equiv": 24.17, "n": 145, "pred": 0.245}, {"actual": 0.321, "flight_equiv": 26.0, "n": 156, "pred": 0.342}, {"actual": 0.42, "flight_equiv": 23.83, "n": 143, "pred": 0.441}, {"actual": 0.609, "flight_equiv": 23.0, "n": 138, "pred": 0.549}, {"actual": 0.687, "flight_equiv": 22.33, "n": 134, "pred": 0.648}, {"actual": 0.732, "flight_equiv": 23.0, "n": 138, "pred": 0.747}, {"actual": 0.801, "flight_equiv": 27.67, "n": 166, "pred": 0.847}, {"actual": 0.986, "flight_equiv": 386.67, "n": 2320, "pred": 0.995}]}, "small": {"promo": [{"actual": 0.006, "flight_equiv": 35.0, "n": 172, "pred": 0.001}, {"actual": 1.0, "flight_equiv": 1.05, "n": 5, "pred": 0.848}, {"actual": 0.991, "flight_equiv": 23.8, "n": 116, "pred": 0.997}], "relg": [{"actual": 0.0, "flight_equiv": 49.15, "n": 240, "pred": 0.001}, {"actual": 0.2, "flight_equiv": 1.05, "n": 5, "pred": 0.13}, {"actual": 1.0, "flight_equiv": 11.4, "n": 55, "pred": 0.998}]}}, "2": {"all": {"promo": [{"actual": 0.044, "flight_equiv": 351.86, "n": 2344, "pred": 0.052}, {"actual": 0.11, "flight_equiv": 375.61, "n": 2412, "pred": 0.143}, {"actual": 0.229, "flight_equiv": 332.76, "n": 2140, "pred": 0.243}, {"actual": 0.33, "flight_equiv": 285.88, "n": 1804, "pred": 0.343}, {"actual": 0.426, "flight_equiv": 227.78, "n": 1432, "pred": 0.443}, {"actual": 0.592, "flight_equiv": 180.85, "n": 1134, "pred": 0.544}, {"actual": 0.723, "flight_equiv": 147.38, "n": 919, "pred": 0.643}, {"actual": 0.8, "flight_equiv": 105.05, "n": 641, "pred": 0.741}, {"actual": 0.909, "flight_equiv": 25.43, "n": 154, "pred": 0.83}, {"actual": 0.84, "flight_equiv": 4.39, "n": 25, "pred": 0.94}], "relg": [{"actual": 0.033, "flight_equiv": 373.41, "n": 2438, "pred": 0.048}, {"actual": 0.118, "flight_equiv": 376.45, "n": 2434, "pred": 0.145}, {"actual": 0.227, "flight_equiv": 338.53, "n": 2154, "pred": 0.244}, {"actual": 0.341, "flight_equiv": 266.25, "n": 1680, "pred": 0.343}, {"actual": 0.449, "flight_equiv": 216.47, "n": 1386, "pred": 0.444}, {"actual": 0.59, "flight_equiv": 205.05, "n": 1299, "pred": 0.546}, {"actual": 0.675, "flight_equiv": 166.38, "n": 1035, "pred": 0.641}, {"actual": 0.841, "flight_equiv": 76.25, "n": 466, "pred": 0.735}, {"actual": 0.827, "flight_equiv": 13.11, "n": 81, "pred": 0.833}, {"actual": 0.781, "flight_equiv": 5.1, "n": 32, "pred": 0.952}]}, "large": {"promo": [{"actual": 0.051, "flight_equiv": 126.73, "n": 999, "pred": 0.044}, {"actual": 0.127, "flight_equiv": 90.56, "n": 715, "pred": 0.144}, {"actual": 0.219, "flight_equiv": 79.05, "n": 626, "pred": 0.239}, {"actual": 0.323, "flight_equiv": 52.66, "n": 415, "pred": 0.343}, {"actual": 0.421, "flight_equiv": 40.91, "n": 321, "pred": 0.444}, {"actual": 0.615, "flight_equiv": 31.98, "n": 252, "pred": 0.544}, {"actual": 0.707, "flight_equiv": 23.27, "n": 184, "pred": 0.642}, {"actual": 0.81, "flight_equiv": 10.3, "n": 79, "pred": 0.734}, {"actual": 0.773, "flight_equiv": 2.88, "n": 22, "pred": 0.827}, {"actual": 0.8, "flight_equiv": 0.66, "n": 5, "pred": 0.922}], "relg": [{"actual": 0.032, "flight_equiv": 120.26, "n": 948, "pred": 0.042}, {"actual": 0.141, "flight_equiv": 101.91, "n": 804, "pred": 0.144}, {"actual": 0.227, "flight_equiv": 70.87, "n": 560, "pred": 0.241}, {"actual": 0.344, "flight_equiv": 47.95, "n": 378, "pred": 0.344}, {"actual": 0.427, "flight_equiv": 48.54, "n": 384, "pred": 0.445}, {"actual": 0.616, "flight_equiv": 39.27, "n": 310, "pred": 0.545}, {"actual": 0.671, "flight_equiv": 22.15, "n": 173, "pred": 0.637}, {"actual": 0.775, "flight_equiv": 5.21, "n": 40, "pred": 0.729}, {"actual": 0.75, "flight_equiv": 1.61, "n": 12, "pred": 0.844}, {"actual": 0.778, "flight_equiv": 1.23, "n": 9, "pred": 0.938}]}, "medium": {"promo": [{"actual": 0.039, "flight_equiv": 219.33, "n": 1316, "pred": 0.058}, {"actual": 0.104, "flight_equiv": 273.5, "n": 1641, "pred": 0.143}, {"actual": 0.234, "flight_equiv": 246.67, "n": 1480, "pred": 0.244}, {"actual": 0.33, "flight_equiv": 223.17, "n": 1339, "pred": 0.343}, {"actual": 0.43, "flight_equiv": 178.17, "n": 1069, "pred": 0.442}, {"actual": 0.589, "flight_equiv": 139.17, "n": 835, "pred": 0.544}, {"actual": 0.728, "flight_equiv": 115.67, "n": 694, "pred": 0.643}, {"actual": 0.796, "flight_equiv": 89.0, "n": 534, "pred": 0.742}, {"actual": 0.925, "flight_equiv": 20.0, "n": 120, "pred": 0.83}, {"actual": 0.786, "flight_equiv": 2.33, "n": 14, "pred": 0.951}], "relg": [{"actual": 0.036, "flight_equiv": 226.5, "n": 1359, "pred": 0.053}, {"actual": 0.109, "flight_equiv": 260.33, "n": 1562, "pred": 0.147}, {"actual": 0.226, "flight_equiv": 257.17, "n": 1543, "pred": 0.245}, {"actual": 0.34, "flight_equiv": 211.5, "n": 1269, "pred": 0.342}, {"actual": 0.455, "flight_equiv": 162.33, "n": 974, "pred": 0.444}, {"actual": 0.582, "flight_equiv": 161.33, "n": 968, "pred": 0.547}, {"actual": 0.673, "flight_equiv": 141.83, "n": 851, "pred": 0.642}, {"actual": 0.847, "flight_equiv": 70.83, "n": 425, "pred": 0.736}, {"actual": 0.841, "flight_equiv": 11.5, "n": 69, "pred": 0.831}, {"actual": 0.773, "flight_equiv": 3.67, "n": 22, "pred": 0.955}]}, "small": {"promo": [{"actual": 0.069, "flight_equiv": 5.8, "n": 29, "pred": 0.055}, {"actual": 0.054, "flight_equiv": 11.55, "n": 56, "pred": 0.146}, {"actual": 0.206, "flight_equiv": 7.05, "n": 34, "pred": 0.239}, {"actual": 0.4, "flight_equiv": 10.05, "n": 50, "pred": 0.338}, {"actual": 0.357, "flight_equiv": 8.7, "n": 42, "pred": 0.447}, {"actual": 0.511, "flight_equiv": 9.7, "n": 47, "pred": 0.551}, {"actual": 0.707, "flight_equiv": 8.45, "n": 41, "pred": 0.64}, {"actual": 0.857, "flight_equiv": 5.75, "n": 28, "pred": 0.741}, {"actual": 1.0, "flight_equiv": 2.55, "n": 12, "pred": 0.831}, {"actual": 1.0, "flight_equiv": 1.4, "n": 6, "pred": 0.932}], "relg": [{"actual": 0.015, "flight_equiv": 26.65, "n": 131, "pred": 0.043}, {"actual": 0.074, "flight_equiv": 14.2, "n": 68, "pred": 0.14}, {"actual": 0.235, "flight_equiv": 10.5, "n": 51, "pred": 0.239}, {"actual": 0.333, "flight_equiv": 6.8, "n": 33, "pred": 0.352}, {"actual": 0.571, "flight_equiv": 5.6, "n": 28, "pred": 0.429}, {"actual": 0.619, "flight_equiv": 4.45, "n": 21, "pred": 0.546}, {"actual": 0.909, "flight_equiv": 2.4, "n": 11, "pred": 0.628}]}}, "3": {"all": {"promo": [{"actual": 0.037, "flight_equiv": 525.1, "n": 3446, "pred": 0.039}, {"actual": 0.12, "flight_equiv": 337.87, "n": 2167, "pred": 0.143}, {"actual": 0.204, "flight_equiv": 251.96, "n": 1607, "pred": 0.241}, {"actual": 0.346, "flight_equiv": 208.78, "n": 1324, "pred": 0.344}, {"actual": 0.438, "flight_equiv": 180.95, "n": 1143, "pred": 0.444}, {"actual": 0.573, "flight_equiv": 156.93, "n": 987, "pred": 0.543}, {"actual": 0.654, "flight_equiv": 133.76, "n": 838, "pred": 0.644}, {"actual": 0.821, "flight_equiv": 115.13, "n": 721, "pred": 0.745}, {"actual": 0.879, "flight_equiv": 92.87, "n": 570, "pred": 0.841}, {"actual": 0.946, "flight_equiv": 33.66, "n": 202, "pred": 0.931}], "relg": [{"actual": 0.026, "flight_equiv": 557.91, "n": 3618, "pred": 0.037}, {"actual": 0.117, "flight_equiv": 316.51, "n": 2028, "pred": 0.142}, {"actual": 0.234, "flight_equiv": 248.44, "n": 1595, "pred": 0.245}, {"actual": 0.331, "flight_equiv": 210.69, "n": 1338, "pred": 0.343}, {"actual": 0.468, "flight_equiv": 185.58, "n": 1170, "pred": 0.442}, {"actual": 0.56, "flight_equiv": 148.11, "n": 937, "pred": 0.543}, {"actual": 0.689, "flight_equiv": 140.9, "n": 895, "pred": 0.643}, {"actual": 0.782, "flight_equiv": 128.89, "n": 807, "pred": 0.744}, {"actual": 0.858, "flight_equiv": 80.77, "n": 499, "pred": 0.836}, {"actual": 0.89, "flight_equiv": 19.21, "n": 118, "pred": 0.941}]}, "large": {"promo": [{"actual": 0.044, "flight_equiv": 163.62, "n": 1290, "pred": 0.035}, {"actual": 0.115, "flight_equiv": 77.99, "n": 617, "pred": 0.14}, {"actual": 0.203, "flight_equiv": 54.88, "n": 433, "pred": 0.242}, {"actual": 0.369, "flight_equiv": 44.58, "n": 350, "pred": 0.346}, {"actual": 0.427, "flight_equiv": 33.7, "n": 267, "pred": 0.442}, {"actual": 0.585, "flight_equiv": 27.58, "n": 217, "pred": 0.544}, {"actual": 0.63, "flight_equiv": 23.09, "n": 181, "pred": 0.644}, {"actual": 0.815, "flight_equiv": 19.89, "n": 157, "pred": 0.746}, {"actual": 0.841, "flight_equiv": 10.52, "n": 82, "pred": 0.836}, {"actual": 0.875, "flight_equiv": 3.16, "n": 24, "pred": 0.921}], "relg": [{"actual": 0.023, "flight_equiv": 161.98, "n": 1278, "pred": 0.033}, {"actual": 0.125, "flight_equiv": 75.78, "n": 598, "pred": 0.141}, {"actual": 0.272, "flight_equiv": 59.14, "n": 467, "pred": 0.246}, {"actual": 0.327, "flight_equiv": 42.51, "n": 336, "pred": 0.342}, {"actual": 0.415, "flight_equiv": 33.16, "n": 260, "pred": 0.44}, {"actual": 0.594, "flight_equiv": 27.93, "n": 219, "pred": 0.543}, {"actual": 0.692, "flight_equiv": 27.93, "n": 221, "pred": 0.644}, {"actual": 0.77, "flight_equiv": 20.54, "n": 161, "pred": 0.741}, {"actual": 0.797, "flight_equiv": 8.2, "n": 64, "pred": 0.833}, {"actual": 0.786, "flight_equiv": 1.84, "n": 14, "pred": 0.939}]}, "medium": {"promo": [{"actual": 0.033, "flight_equiv": 349.83, "n": 2099, "pred": 0.041}, {"actual": 0.122, "flight_equiv": 251.33, "n": 1508, "pred": 0.144}, {"actual": 0.202, "flight_equiv": 189.83, "n": 1139, "pred": 0.241}, {"actual": 0.344, "flight_equiv": 154.5, "n": 927, "pred": 0.343}, {"actual": 0.446, "flight_equiv": 140.5, "n": 843, "pred": 0.445}, {"actual": 0.574, "flight_equiv": 123.5, "n": 741, "pred": 0.543}, {"actual": 0.658, "flight_equiv": 104.67, "n": 628, "pred": 0.645}, {"actual": 0.816, "flight_equiv": 88.83, "n": 533, "pred": 0.745}, {"actual": 0.882, "flight_equiv": 76.5, "n": 459, "pred": 0.842}, {"actual": 0.952, "flight_equiv": 27.5, "n": 165, "pred": 0.93}], "relg": [{"actual": 0.028, "flight_equiv": 364.33, "n": 2186, "pred": 0.04}, {"actual": 0.115, "flight_equiv": 228.33, "n": 1370, "pred": 0.142}, {"actual": 0.22, "flight_equiv": 182.0, "n": 1092, "pred": 0.245}, {"actual": 0.331, "flight_equiv": 162.33, "n": 974, "pred": 0.344}, {"actual": 0.487, "flight_equiv": 148.17, "n": 889, "pred": 0.443}, {"actual": 0.548, "flight_equiv": 117.33, "n": 704, "pred": 0.543}, {"actual": 0.684, "flight_equiv": 109.67, "n": 658, "pred": 0.643}, {"actual": 0.784, "flight_equiv": 105.5, "n": 633, "pred": 0.745}, {"actual": 0.866, "flight_equiv": 72.17, "n": 433, "pred": 0.836}, {"actual": 0.903, "flight_equiv": 17.17, "n": 103, "pred": 0.94}]}, "small": {"promo": [{"actual": 0.035, "flight_equiv": 11.65, "n": 57, "pred": 0.047}, {"actual": 0.119, "flight_equiv": 8.55, "n": 42, "pred": 0.142}, {"actual": 0.286, "flight_equiv": 7.25, "n": 35, "pred": 0.243}, {"actual": 0.213, "flight_equiv": 9.7, "n": 47, "pred": 0.346}, {"actual": 0.333, "flight_equiv": 6.75, "n": 33, "pred": 0.443}, {"actual": 0.483, "flight_equiv": 5.85, "n": 29, "pred": 0.542}, {"actual": 0.724, "flight_equiv": 6.0, "n": 29, "pred": 0.644}, {"actual": 0.935, "flight_equiv": 6.4, "n": 31, "pred": 0.74}, {"actual": 0.931, "flight_equiv": 5.85, "n": 29, "pred": 0.836}, {"actual": 1.0, "flight_equiv": 3.0, "n": 13, "pred": 0.95}], "relg": [{"actual": 0.026, "flight_equiv": 31.6, "n": 154, "pred": 0.031}, {"actual": 0.083, "flight_equiv": 12.4, "n": 60, "pred": 0.15}, {"actual": 0.194, "flight_equiv": 7.3, "n": 36, "pred": 0.236}, {"actual": 0.393, "flight_equiv": 5.85, "n": 28, "pred": 0.337}, {"actual": 0.333, "flight_equiv": 4.25, "n": 21, "pred": 0.446}, {"actual": 0.643, "flight_equiv": 2.85, "n": 14, "pred": 0.534}, {"actual": 0.875, "flight_equiv": 3.3, "n": 16, "pred": 0.633}, {"actual": 0.846, "flight_equiv": 2.85, "n": 13, "pred": 0.737}]}}, "4": {"all": {"promo": [{"actual": 0.029, "flight_equiv": 673.5, "n": 4390, "pred": 0.029}, {"actual": 0.137, "flight_equiv": 274.8, "n": 1758, "pred": 0.141}, {"actual": 0.223, "flight_equiv": 203.42, "n": 1294, "pred": 0.244}, {"actual": 0.31, "flight_equiv": 165.25, "n": 1051, "pred": 0.344}, {"actual": 0.429, "flight_equiv": 143.61, "n": 909, "pred": 0.443}, {"actual": 0.561, "flight_equiv": 137.5, "n": 865, "pred": 0.543}, {"actual": 0.673, "flight_equiv": 112.16, "n": 709, "pred": 0.643}, {"actual": 0.761, "flight_equiv": 117.12, "n": 735, "pred": 0.744}, {"actual": 0.896, "flight_equiv": 104.63, "n": 654, "pred": 0.847}, {"actual": 0.945, "flight_equiv": 102.02, "n": 622, "pred": 0.942}], "relg": [{"actual": 0.024, "flight_equiv": 699.78, "n": 4529, "pred": 0.028}, {"actual": 0.135, "flight_equiv": 269.21, "n": 1719, "pred": 0.141}, {"actual": 0.24, "flight_equiv": 195.27, "n": 1242, "pred": 0.244}, {"actual": 0.322, "flight_equiv": 168.02, "n": 1073, "pred": 0.344}, {"actual": 0.445, "flight_equiv": 142.2, "n": 905, "pred": 0.445}, {"actual": 0.564, "flight_equiv": 125.96, "n": 794, "pred": 0.545}, {"actual": 0.66, "flight_equiv": 123.05, "n": 777, "pred": 0.644}, {"actual": 0.781, "flight_equiv": 117.63, "n": 743, "pred": 0.745}, {"actual": 0.851, "flight_equiv": 108.44, "n": 684, "pred": 0.845}, {"actual": 0.933, "flight_equiv": 84.43, "n": 521, "pred": 0.939}]}, "large": {"promo": [{"actual": 0.032, "flight_equiv": 194.7, "n": 1536, "pred": 0.025}, {"actual": 0.142, "flight_equiv": 62.71, "n": 494, "pred": 0.141}, {"actual": 0.207, "flight_equiv": 42.12, "n": 334, "pred": 0.242}, {"actual": 0.299, "flight_equiv": 34.71, "n": 274, "pred": 0.342}, {"actual": 0.437, "flight_equiv": 28.2, "n": 222, "pred": 0.445}, {"actual": 0.553, "flight_equiv": 26.25, "n": 206, "pred": 0.542}, {"actual": 0.676, "flight_equiv": 21.61, "n": 170, "pred": 0.641}, {"actual": 0.795, "flight_equiv": 19.81, "n": 156, "pred": 0.746}, {"actual": 0.861, "flight_equiv": 17.41, "n": 137, "pred": 0.849}, {"actual": 0.899, "flight_equiv": 11.48, "n": 89, "pred": 0.934}], "relg": [{"actual": 0.024, "flight_equiv": 196.45, "n": 1551, "pred": 0.026}, {"actual": 0.132, "flight_equiv": 59.38, "n": 469, "pred": 0.142}, {"actual": 0.28, "flight_equiv": 42.29, "n": 332, "pred": 0.244}, {"actual": 0.321, "flight_equiv": 36.31, "n": 287, "pred": 0.346}, {"actual": 0.452, "flight_equiv": 30.38, "n": 239, "pred": 0.442}, {"actual": 0.514, "flight_equiv": 22.59, "n": 177, "pred": 0.543}, {"actual": 0.669, "flight_equiv": 22.3, "n": 175, "pred": 0.644}, {"actual": 0.78, "flight_equiv": 21.98, "n": 173, "pred": 0.746}, {"actual": 0.823, "flight_equiv": 18.64, "n": 147, "pred": 0.846}, {"actual": 0.912, "flight_equiv": 8.68, "n": 68, "pred": 0.934}]}, "medium": {"promo": [{"actual": 0.028, "flight_equiv": 462.0, "n": 2772, "pred": 0.031}, {"actual": 0.135, "flight_equiv": 204.33, "n": 1226, "pred": 0.141}, {"actual": 0.228, "flight_equiv": 154.5, "n": 927, "pred": 0.244}, {"actual": 0.316, "flight_equiv": 124.83, "n": 749, "pred": 0.344}, {"actual": 0.429, "flight_equiv": 110.67, "n": 664, "pred": 0.443}, {"actual": 0.567, "flight_equiv": 104.0, "n": 624, "pred": 0.544}, {"actual": 0.672, "flight_equiv": 86.5, "n": 519, "pred": 0.644}, {"actual": 0.745, "flight_equiv": 92.67, "n": 556, "pred": 0.743}, {"actual": 0.902, "flight_equiv": 81.67, "n": 490, "pred": 0.847}, {"actual": 0.952, "flight_equiv": 82.83, "n": 497, "pred": 0.943}], "relg": [{"actual": 0.024, "flight_equiv": 466.33, "n": 2798, "pred": 0.029}, {"actual": 0.138, "flight_equiv": 201.33, "n": 1208, "pred": 0.141}, {"actual": 0.226, "flight_equiv": 146.33, "n": 878, "pred": 0.244}, {"actual": 0.324, "flight_equiv": 128.17, "n": 769, "pred": 0.344}, {"actual": 0.444, "flight_equiv": 107.67, "n": 646, "pred": 0.445}, {"actual": 0.576, "flight_equiv": 100.17, "n": 601, "pred": 0.544}, {"actual": 0.657, "flight_equiv": 98.5, "n": 591, "pred": 0.644}, {"actual": 0.78, "flight_equiv": 92.5, "n": 555, "pred": 0.744}, {"actual": 0.857, "flight_equiv": 88.5, "n": 531, "pred": 0.844}, {"actual": 0.935, "flight_equiv": 74.5, "n": 447, "pred": 0.939}]}, "small": {"promo": [{"actual": 0.037, "flight_equiv": 16.8, "n": 82, "pred": 0.038}, {"actual": 0.105, "flight_equiv": 7.75, "n": 38, "pred": 0.141}, {"actual": 0.242, "flight_equiv": 6.8, "n": 33, "pred": 0.245}, {"actual": 0.25, "flight_equiv": 5.7, "n": 28, "pred": 0.348}, {"actual": 0.348, "flight_equiv": 4.75, "n": 23, "pred": 0.44}, {"actual": 0.486, "flight_equiv": 7.25, "n": 35, "pred": 0.543}, {"actual": 0.65, "flight_equiv": 4.05, "n": 20, "pred": 0.638}, {"actual": 0.913, "flight_equiv": 4.65, "n": 23, "pred": 0.74}, {"actual": 0.963, "flight_equiv": 5.55, "n": 27, "pred": 0.832}, {"actual": 0.972, "flight_equiv": 7.7, "n": 36, "pred": 0.954}], "relg": [{"actual": 0.033, "flight_equiv": 37.0, "n": 180, "pred": 0.024}, {"actual": 0.071, "flight_equiv": 8.5, "n": 42, "pred": 0.15}, {"actual": 0.219, "flight_equiv": 6.65, "n": 32, "pred": 0.234}, {"actual": 0.235, "flight_equiv": 3.55, "n": 17, "pred": 0.348}, {"actual": 0.4, "flight_equiv": 4.15, "n": 20, "pred": 0.451}, {"actual": 0.688, "flight_equiv": 3.2, "n": 16, "pred": 0.56}, {"actual": 0.727, "flight_equiv": 2.25, "n": 11, "pred": 0.646}, {"actual": 0.8, "flight_equiv": 3.15, "n": 15, "pred": 0.749}, {"actual": 1.0, "flight_equiv": 1.3, "n": 6, "pred": 0.838}, {"actual": 1.0, "flight_equiv": 1.25, "n": 6, "pred": 0.933}]}}, "5": {"all": {"promo": [{"actual": 0.025, "flight_equiv": 805.23, "n": 5229, "pred": 0.023}, {"actual": 0.128, "flight_equiv": 223.02, "n": 1424, "pred": 0.142}, {"actual": 0.239, "flight_equiv": 157.27, "n": 1005, "pred": 0.242}, {"actual": 0.368, "flight_equiv": 133.52, "n": 843, "pred": 0.345}, {"actual": 0.436, "flight_equiv": 122.11, "n": 773, "pred": 0.443}, {"actual": 0.542, "flight_equiv": 102.83, "n": 646, "pred": 0.545}, {"actual": 0.625, "flight_equiv": 93.6, "n": 592, "pred": 0.644}, {"actual": 0.743, "flight_equiv": 106.97, "n": 677, "pred": 0.746}, {"actual": 0.859, "flight_equiv": 116.41, "n": 735, "pred": 0.845}, {"actual": 0.959, "flight_equiv": 171.04, "n": 1052, "pred": 0.956}], "relg": [{"actual": 0.021, "flight_equiv": 819.62, "n": 5282, "pred": 0.021}, {"actual": 0.139, "flight_equiv": 223.04, "n": 1434, "pred": 0.141}, {"actual": 0.232, "flight_equiv": 162.11, "n": 1028, "pred": 0.243}, {"actual": 0.335, "flight_equiv": 129.42, "n": 825, "pred": 0.344}, {"actual": 0.453, "flight_equiv": 107.82, "n": 691, "pred": 0.443}, {"actual": 0.54, "flight_equiv": 109.09, "n": 695, "pred": 0.545}, {"actual": 0.644, "flight_equiv": 99.67, "n": 630, "pred": 0.644}, {"actual": 0.758, "flight_equiv": 111.84, "n": 703, "pred": 0.744}, {"actual": 0.858, "flight_equiv": 112.86, "n": 709, "pred": 0.847}, {"actual": 0.951, "flight_equiv": 156.52, "n": 979, "pred": 0.954}]}, "large": {"promo": [{"actual": 0.027, "flight_equiv": 222.18, "n": 1752, "pred": 0.02}, {"actual": 0.141, "flight_equiv": 50.23, "n": 396, "pred": 0.141}, {"actual": 0.233, "flight_equiv": 36.3, "n": 287, "pred": 0.24}, {"actual": 0.338, "flight_equiv": 25.45, "n": 201, "pred": 0.345}, {"actual": 0.429, "flight_equiv": 23.33, "n": 184, "pred": 0.445}, {"actual": 0.597, "flight_equiv": 16.91, "n": 134, "pred": 0.546}, {"actual": 0.622, "flight_equiv": 18.15, "n": 143, "pred": 0.642}, {"actual": 0.753, "flight_equiv": 21.61, "n": 170, "pred": 0.747}, {"actual": 0.817, "flight_equiv": 22.95, "n": 180, "pred": 0.845}, {"actual": 0.918, "flight_equiv": 21.89, "n": 171, "pred": 0.948}], "relg": [{"actual": 0.02, "flight_equiv": 215.77, "n": 1703, "pred": 0.018}, {"actual": 0.138, "flight_equiv": 54.34, "n": 429, "pred": 0.14}, {"actual": 0.243, "flight_equiv": 33.31, "n": 263, "pred": 0.241}, {"actual": 0.35, "flight_equiv": 28.01, "n": 220, "pred": 0.345}, {"actual": 0.453, "flight_equiv": 24.32, "n": 192, "pred": 0.447}, {"actual": 0.487, "flight_equiv": 24.11, "n": 189, "pred": 0.546}, {"actual": 0.69, "flight_equiv": 18.05, "n": 142, "pred": 0.641}, {"actual": 0.716, "flight_equiv": 19.87, "n": 155, "pred": 0.743}, {"actual": 0.868, "flight_equiv": 19.18, "n": 151, "pred": 0.849}, {"actual": 0.948, "flight_equiv": 22.04, "n": 174, "pred": 0.947}]}, "medium": {"promo": [{"actual": 0.024, "flight_equiv": 564.0, "n": 3384, "pred": 0.024}, {"actual": 0.121, "flight_equiv": 164.83, "n": 989, "pred": 0.142}, {"actual": 0.241, "flight_equiv": 114.17, "n": 685, "pred": 0.243}, {"actual": 0.383, "flight_equiv": 102.67, "n": 616, "pred": 0.345}, {"actual": 0.437, "flight_equiv": 95.33, "n": 572, "pred": 0.443}, {"actual": 0.53, "flight_equiv": 82.67, "n": 496, "pred": 0.545}, {"actual": 0.625, "flight_equiv": 72.0, "n": 432, "pred": 0.645}, {"actual": 0.743, "flight_equiv": 81.17, "n": 487, "pred": 0.747}, {"actual": 0.868, "flight_equiv": 88.17, "n": 529, "pred": 0.844}, {"actual": 0.966, "flight_equiv": 138.0, "n": 828, "pred": 0.957}], "relg": [{"actual": 0.022, "flight_equiv": 564.5, "n": 3387, "pred": 0.023}, {"actual": 0.142, "flight_equiv": 162.0, "n": 972, "pred": 0.142}, {"actual": 0.228, "flight_equiv": 123.0, "n": 738, "pred": 0.243}, {"actual": 0.328, "flight_equiv": 98.17, "n": 589, "pred": 0.344}, {"actual": 0.454, "flight_equiv": 81.5, "n": 489, "pred": 0.442}, {"actual": 0.566, "flight_equiv": 81.83, "n": 491, "pred": 0.545}, {"actual": 0.632, "flight_equiv": 80.17, "n": 481, "pred": 0.644}, {"actual": 0.767, "flight_equiv": 88.67, "n": 532, "pred": 0.744}, {"actual": 0.854, "flight_equiv": 90.33, "n": 542, "pred": 0.846}, {"actual": 0.951, "flight_equiv": 132.83, "n": 797, "pred": 0.955}]}, "small": {"promo": [{"actual": 0.043, "flight_equiv": 19.05, "n": 93, "pred": 0.025}, {"actual": 0.154, "flight_equiv": 7.95, "n": 39, "pred": 0.144}, {"actual": 0.242, "flight_equiv": 6.8, "n": 33, "pred": 0.243}, {"actual": 0.231, "flight_equiv": 5.4, "n": 26, "pred": 0.343}, {"actual": 0.471, "flight_equiv": 3.45, "n": 17, "pred": 0.438}, {"actual": 0.438, "flight_equiv": 3.25, "n": 16, "pred": 0.554}, {"actual": 0.647, "flight_equiv": 3.45, "n": 17, "pred": 0.651}, {"actual": 0.65, "flight_equiv": 4.2, "n": 20, "pred": 0.735}, {"actual": 0.962, "flight_equiv": 5.3, "n": 26, "pred": 0.844}, {"actual": 0.981, "flight_equiv": 11.15, "n": 53, "pred": 0.963}], "relg": [{"actual": 0.026, "flight_equiv": 39.35, "n": 192, "pred": 0.018}, {"actual": 0.091, "flight_equiv": 6.7, "n": 33, "pred": 0.139}, {"actual": 0.259, "flight_equiv": 5.8, "n": 27, "pred": 0.239}, {"actual": 0.375, "flight_equiv": 3.25, "n": 16, "pred": 0.333}, {"actual": 0.4, "flight_equiv": 2.0, "n": 10, "pred": 0.441}, {"actual": 0.333, "flight_equiv": 3.15, "n": 15, "pred": 0.547}, {"actual": 0.571, "flight_equiv": 1.45, "n": 7, "pred": 0.649}, {"actual": 0.875, "flight_equiv": 3.3, "n": 16, "pred": 0.745}, {"actual": 0.875, "flight_equiv": 3.35, "n": 16, "pred": 0.846}, {"actual": 1.0, "flight_equiv": 1.65, "n": 8, "pred": 0.94}]}}, "6": {"all": {"promo": [{"actual": 0.021, "flight_equiv": 904.66, "n": 5859, "pred": 0.017}, {"actual": 0.131, "flight_equiv": 173.19, "n": 1111, "pred": 0.141}, {"actual": 0.233, "flight_equiv": 133.43, "n": 845, "pred": 0.244}, {"actual": 0.351, "flight_equiv": 108.26, "n": 687, "pred": 0.343}, {"actual": 0.429, "flight_equiv": 98.03, "n": 617, "pred": 0.441}, {"actual": 0.557, "flight_equiv": 86.85, "n": 551, "pred": 0.547}, {"actual": 0.656, "flight_equiv": 99.7, "n": 630, "pred": 0.645}, {"actual": 0.75, "flight_equiv": 86.59, "n": 547, "pred": 0.747}, {"actual": 0.844, "flight_equiv": 100.08, "n": 634, "pred": 0.846}, {"actual": 0.958, "flight_equiv": 240.21, "n": 1489, "pred": 0.966}], "relg": [{"actual": 0.02, "flight_equiv": 926.43, "n": 5967, "pred": 0.016}, {"actual": 0.14, "flight_equiv": 180.44, "n": 1150, "pred": 0.141}, {"actual": 0.27, "flight_equiv": 124.29, "n": 790, "pred": 0.242}, {"actual": 0.346, "flight_equiv": 101.11, "n": 650, "pred": 0.345}, {"actual": 0.401, "flight_equiv": 94.07, "n": 598, "pred": 0.443}, {"actual": 0.569, "flight_equiv": 94.12, "n": 599, "pred": 0.544}, {"actual": 0.633, "flight_equiv": 84.16, "n": 539, "pred": 0.645}, {"actual": 0.713, "flight_equiv": 90.17, "n": 568, "pred": 0.747}, {"actual": 0.851, "flight_equiv": 107.46, "n": 678, "pred": 0.848}, {"actual": 0.955, "flight_equiv": 228.75, "n": 1431, "pred": 0.964}]}, "large": {"promo": [{"actual": 0.026, "flight_equiv": 242.79, "n": 1915, "pred": 0.015}, {"actual": 0.117, "flight_equiv": 40.13, "n": 317, "pred": 0.142}, {"actual": 0.227, "flight_equiv": 26.71, "n": 211, "pred": 0.242}, {"actual": 0.343, "flight_equiv": 21.84, "n": 172, "pred": 0.344}, {"actual": 0.439, "flight_equiv": 18.77, "n": 148, "pred": 0.439}, {"actual": 0.559, "flight_equiv": 18.43, "n": 145, "pred": 0.544}, {"actual": 0.635, "flight_equiv": 18.8, "n": 148, "pred": 0.644}, {"actual": 0.731, "flight_equiv": 16.56, "n": 130, "pred": 0.746}, {"actual": 0.839, "flight_equiv": 19.61, "n": 155, "pred": 0.845}, {"actual": 0.935, "flight_equiv": 35.36, "n": 277, "pred": 0.961}], "relg": [{"actual": 0.021, "flight_equiv": 240.43, "n": 1898, "pred": 0.014}, {"actual": 0.131, "flight_equiv": 38.64, "n": 305, "pred": 0.142}, {"actual": 0.256, "flight_equiv": 26.79, "n": 211, "pred": 0.24}, {"actual": 0.325, "flight_equiv": 25.04, "n": 197, "pred": 0.341}, {"actual": 0.401, "flight_equiv": 19.34, "n": 152, "pred": 0.443}, {"actual": 0.553, "flight_equiv": 20.24, "n": 159, "pred": 0.545}, {"actual": 0.644, "flight_equiv": 18.96, "n": 149, "pred": 0.643}, {"actual": 0.767, "flight_equiv": 17.05, "n": 133, "pred": 0.747}, {"actual": 0.828, "flight_equiv": 19.11, "n": 151, "pred": 0.846}, {"actual": 0.943, "flight_equiv": 33.4, "n": 263, "pred": 0.961}]}, "medium": {"promo": [{"actual": 0.018, "flight_equiv": 637.67, "n": 3826, "pred": 0.018}, {"actual": 0.136, "flight_equiv": 128.67, "n": 772, "pred": 0.14}, {"actual": 0.232, "flight_equiv": 101.17, "n": 607, "pred": 0.244}, {"actual": 0.357, "flight_equiv": 83.17, "n": 499, "pred": 0.343}, {"actual": 0.429, "flight_equiv": 74.17, "n": 445, "pred": 0.441}, {"actual": 0.562, "flight_equiv": 64.67, "n": 388, "pred": 0.547}, {"actual": 0.658, "flight_equiv": 77.5, "n": 465, "pred": 0.645}, {"actual": 0.76, "flight_equiv": 67.33, "n": 404, "pred": 0.746}, {"actual": 0.839, "flight_equiv": 76.67, "n": 460, "pred": 0.846}, {"actual": 0.962, "flight_equiv": 191.0, "n": 1146, "pred": 0.967}], "relg": [{"actual": 0.02, "flight_equiv": 644.0, "n": 3864, "pred": 0.018}, {"actual": 0.145, "flight_equiv": 136.5, "n": 819, "pred": 0.141}, {"actual": 0.276, "flight_equiv": 93.0, "n": 558, "pred": 0.243}, {"actual": 0.353, "flight_equiv": 73.17, "n": 439, "pred": 0.347}, {"actual": 0.407, "flight_equiv": 72.83, "n": 437, "pred": 0.443}, {"actual": 0.576, "flight_equiv": 70.83, "n": 425, "pred": 0.544}, {"actual": 0.628, "flight_equiv": 64.0, "n": 384, "pred": 0.645}, {"actual": 0.694, "flight_equiv": 70.17, "n": 421, "pred": 0.746}, {"actual": 0.854, "flight_equiv": 85.5, "n": 513, "pred": 0.848}, {"actual": 0.957, "flight_equiv": 192.0, "n": 1152, "pred": 0.965}]}, "small": {"promo": [{"actual": 0.025, "flight_equiv": 24.2, "n": 118, "pred": 0.023}, {"actual": 0.136, "flight_equiv": 4.4, "n": 22, "pred": 0.136}, {"actual": 0.296, "flight_equiv": 5.55, "n": 27, "pred": 0.241}, {"actual": 0.25, "flight_equiv": 3.25, "n": 16, "pred": 0.342}, {"actual": 0.375, "flight_equiv": 5.1, "n": 24, "pred": 0.438}, {"actual": 0.444, "flight_equiv": 3.75, "n": 18, "pred": 0.557}, {"actual": 0.765, "flight_equiv": 3.4, "n": 17, "pred": 0.659}, {"actual": 0.615, "flight_equiv": 2.7, "n": 13, "pred": 0.755}, {"actual": 1.0, "flight_equiv": 3.8, "n": 19, "pred": 0.86}, {"actual": 0.985, "flight_equiv": 13.85, "n": 66, "pred": 0.975}], "relg": [{"actual": 0.015, "flight_equiv": 42.0, "n": 205, "pred": 0.013}, {"actual": 0.077, "flight_equiv": 5.3, "n": 26, "pred": 0.134}, {"actual": 0.238, "flight_equiv": 4.5, "n": 21, "pred": 0.24}, {"actual": 0.429, "flight_equiv": 2.9, "n": 14, "pred": 0.347}, {"actual": 0.111, "flight_equiv": 1.9, "n": 9, "pred": 0.434}, {"actual": 0.533, "flight_equiv": 3.05, "n": 15, "pred": 0.542}, {"actual": 0.667, "flight_equiv": 1.2, "n": 6, "pred": 0.655}, {"actual": 0.786, "flight_equiv": 2.95, "n": 14, "pred": 0.749}, {"actual": 1.0, "flight_equiv": 2.85, "n": 14, "pred": 0.856}, {"actual": 1.0, "flight_equiv": 3.35, "n": 16, "pred": 0.972}]}}, "7": {"all": {"promo": [{"actual": 0.019, "flight_equiv": 976.7, "n": 6317, "pred": 0.013}, {"actual": 0.128, "flight_equiv": 148.87, "n": 953, "pred": 0.14}, {"actual": 0.212, "flight_equiv": 111.32, "n": 708, "pred": 0.242}, {"actual": 0.342, "flight_equiv": 82.63, "n": 524, "pred": 0.342}, {"actual": 0.434, "flight_equiv": 81.91, "n": 516, "pred": 0.447}, {"actual": 0.574, "flight_equiv": 72.31, "n": 460, "pred": 0.543}, {"actual": 0.629, "flight_equiv": 79.3, "n": 502, "pred": 0.648}, {"actual": 0.778, "flight_equiv": 84.86, "n": 537, "pred": 0.746}, {"actual": 0.84, "flight_equiv": 90.42, "n": 575, "pred": 0.847}, {"actual": 0.966, "flight_equiv": 295.68, "n": 1838, "pred": 0.974}], "relg": [{"actual": 0.016, "flight_equiv": 998.86, "n": 6432, "pred": 0.012}, {"actual": 0.155, "flight_equiv": 150.28, "n": 957, "pred": 0.141}, {"actual": 0.26, "flight_equiv": 101.0, "n": 642, "pred": 0.242}, {"actual": 0.337, "flight_equiv": 78.48, "n": 508, "pred": 0.344}, {"actual": 0.399, "flight_equiv": 82.67, "n": 524, "pred": 0.445}, {"actual": 0.517, "flight_equiv": 80.55, "n": 509, "pred": 0.543}, {"actual": 0.639, "flight_equiv": 72.98, "n": 466, "pred": 0.645}, {"actual": 0.761, "flight_equiv": 77.27, "n": 489, "pred": 0.746}, {"actual": 0.841, "flight_equiv": 95.92, "n": 604, "pred": 0.846}, {"actual": 0.966, "flight_equiv": 286.0, "n": 1799, "pred": 0.973}]}, "large": {"promo": [{"actual": 0.023, "flight_equiv": 257.2, "n": 2029, "pred": 0.011}, {"actual": 0.124, "flight_equiv": 33.75, "n": 267, "pred": 0.138}, {"actual": 0.203, "flight_equiv": 23.75, "n": 187, "pred": 0.243}, {"actual": 0.277, "flight_equiv": 17.98, "n": 141, "pred": 0.342}, {"actual": 0.405, "flight_equiv": 14.06, "n": 111, "pred": 0.447}, {"actual": 0.625, "flight_equiv": 16.21, "n": 128, "pred": 0.545}, {"actual": 0.664, "flight_equiv": 15.93, "n": 125, "pred": 0.643}, {"actual": 0.712, "flight_equiv": 15.86, "n": 125, "pred": 0.749}, {"actual": 0.849, "flight_equiv": 19.25, "n": 152, "pred": 0.846}, {"actual": 0.949, "flight_equiv": 45.0, "n": 353, "pred": 0.971}], "relg": [{"actual": 0.013, "flight_equiv": 256.82, "n": 2028, "pred": 0.01}, {"actual": 0.146, "flight_equiv": 33.09, "n": 260, "pred": 0.138}, {"actual": 0.307, "flight_equiv": 20.71, "n": 163, "pred": 0.242}, {"actual": 0.352, "flight_equiv": 20.93, "n": 165, "pred": 0.346}, {"actual": 0.346, "flight_equiv": 17.32, "n": 136, "pred": 0.446}, {"actual": 0.513, "flight_equiv": 14.9, "n": 117, "pred": 0.541}, {"actual": 0.659, "flight_equiv": 16.46, "n": 129, "pred": 0.644}, {"actual": 0.748, "flight_equiv": 14.61, "n": 115, "pred": 0.746}, {"actual": 0.781, "flight_equiv": 17.5, "n": 137, "pred": 0.844}, {"actual": 0.978, "flight_equiv": 46.65, "n": 368, "pred": 0.97}]}, "medium": {"promo": [{"actual": 0.016, "flight_equiv": 693.0, "n": 4158, "pred": 0.013}, {"actual": 0.13, "flight_equiv": 111.17, "n": 667, "pred": 0.141}, {"actual": 0.214, "flight_equiv": 83.17, "n": 499, "pred": 0.242}, {"actual": 0.366, "flight_equiv": 60.5, "n": 363, "pred": 0.342}, {"actual": 0.447, "flight_equiv": 66.0, "n": 396, "pred": 0.447}, {"actual": 0.552, "flight_equiv": 52.5, "n": 315, "pred": 0.543}, {"actual": 0.613, "flight_equiv": 60.67, "n": 364, "pred": 0.649}, {"actual": 0.799, "flight_equiv": 67.0, "n": 402, "pred": 0.745}, {"actual": 0.835, "flight_equiv": 67.67, "n": 406, "pred": 0.846}, {"actual": 0.97, "flight_equiv": 234.33, "n": 1406, "pred": 0.974}], "relg": [{"actual": 0.018, "flight_equiv": 698.83, "n": 4193, "pred": 0.013}, {"actual": 0.158, "flight_equiv": 111.83, "n": 671, "pred": 0.142}, {"actual": 0.246, "flight_equiv": 77.83, "n": 467, "pred": 0.243}, {"actual": 0.333, "flight_equiv": 55.5, "n": 333, "pred": 0.344}, {"actual": 0.417, "flight_equiv": 62.0, "n": 372, "pred": 0.445}, {"actual": 0.518, "flight_equiv": 64.0, "n": 384, "pred": 0.543}, {"actual": 0.631, "flight_equiv": 54.67, "n": 328, "pred": 0.646}, {"actual": 0.763, "flight_equiv": 61.17, "n": 367, "pred": 0.746}, {"actual": 0.856, "flight_equiv": 75.17, "n": 451, "pred": 0.847}, {"actual": 0.962, "flight_equiv": 235.0, "n": 1410, "pred": 0.974}]}, "small": {"promo": [{"actual": 0.023, "flight_equiv": 26.5, "n": 130, "pred": 0.016}, {"actual": 0.105, "flight_equiv": 3.95, "n": 19, "pred": 0.145}, {"actual": 0.227, "flight_equiv": 4.4, "n": 22, "pred": 0.244}, {"actual": 0.35, "flight_equiv": 4.15, "n": 20, "pred": 0.337}, {"actual": 0.222, "flight_equiv": 1.85, "n": 9, "pred": 0.443}, {"actual": 0.588, "flight_equiv": 3.6, "n": 17, "pred": 0.539}, {"actual": 0.769, "flight_equiv": 2.7, "n": 13, "pred": 0.652}, {"actual": 0.8, "flight_equiv": 2.0, "n": 10, "pred": 0.753}, {"actual": 0.882, "flight_equiv": 3.5, "n": 17, "pred": 0.852}, {"actual": 0.962, "flight_equiv": 16.35, "n": 79, "pred": 0.98}], "relg": [{"actual": 0.009, "flight_equiv": 43.2, "n": 211, "pred": 0.009}, {"actual": 0.154, "flight_equiv": 5.35, "n": 26, "pred": 0.143}, {"actual": 0.167, "flight_equiv": 2.45, "n": 12, "pred": 0.235}, {"actual": 0.2, "flight_equiv": 2.05, "n": 10, "pred": 0.346}, {"actual": 0.438, "flight_equiv": 3.35, "n": 16, "pred": 0.449}, {"actual": 0.5, "flight_equiv": 1.65, "n": 8, "pred": 0.552}, {"actual": 0.667, "flight_equiv": 1.85, "n": 9, "pred": 0.643}, {"actual": 0.857, "flight_equiv": 1.5, "n": 7, "pred": 0.77}, {"actual": 0.938, "flight_equiv": 3.25, "n": 16, "pred": 0.853}, {"actual": 1.0, "flight_equiv": 4.35, "n": 21, "pred": 0.985}]}}, "8": {"all": {"promo": [{"actual": 0.015, "flight_equiv": 1045.7, "n": 6754, "pred": 0.009}, {"actual": 0.126, "flight_equiv": 117.22, "n": 747, "pred": 0.14}, {"actual": 0.242, "flight_equiv": 91.54, "n": 582, "pred": 0.245}, {"actual": 0.331, "flight_equiv": 76.6, "n": 486, "pred": 0.343}, {"actual": 0.429, "flight_equiv": 57.66, "n": 368, "pred": 0.444}, {"actual": 0.533, "flight_equiv": 61.62, "n": 390, "pred": 0.545}, {"actual": 0.65, "flight_equiv": 66.38, "n": 423, "pred": 0.643}, {"actual": 0.756, "flight_equiv": 71.07, "n": 447, "pred": 0.747}, {"actual": 0.857, "flight_equiv": 82.67, "n": 526, "pred": 0.846}, {"actual": 0.971, "flight_equiv": 348.54, "n": 2172, "pred": 0.982}], "relg": [{"actual": 0.013, "flight_equiv": 1080.12, "n": 6947, "pred": 0.009}, {"actual": 0.183, "flight_equiv": 106.21, "n": 677, "pred": 0.144}, {"actual": 0.286, "flight_equiv": 81.01, "n": 518, "pred": 0.242}, {"actual": 0.308, "flight_equiv": 72.86, "n": 467, "pred": 0.344}, {"actual": 0.41, "flight_equiv": 61.96, "n": 393, "pred": 0.444}, {"actual": 0.53, "flight_equiv": 63.78, "n": 402, "pred": 0.546}, {"actual": 0.629, "flight_equiv": 57.44, "n": 367, "pred": 0.645}, {"actual": 0.755, "flight_equiv": 66.01, "n": 421, "pred": 0.745}, {"actual": 0.819, "flight_equiv": 83.72, "n": 525, "pred": 0.847}, {"actual": 0.97, "flight_equiv": 345.89, "n": 2178, "pred": 0.98}]}, "large": {"promo": [{"actual": 0.021, "flight_equiv": 271.74, "n": 2144, "pred": 0.008}, {"actual": 0.107, "flight_equiv": 24.82, "n": 196, "pred": 0.145}, {"actual": 0.218, "flight_equiv": 18.64, "n": 147, "pred": 0.244}, {"actual": 0.32, "flight_equiv": 15.46, "n": 122, "pred": 0.344}, {"actual": 0.455, "flight_equiv": 12.56, "n": 99, "pred": 0.445}, {"actual": 0.561, "flight_equiv": 12.47, "n": 98, "pred": 0.547}, {"actual": 0.625, "flight_equiv": 15.2, "n": 120, "pred": 0.643}, {"actual": 0.698, "flight_equiv": 12.23, "n": 96, "pred": 0.748}, {"actual": 0.844, "flight_equiv": 17.11, "n": 135, "pred": 0.845}, {"actual": 0.954, "flight_equiv": 55.77, "n": 438, "pred": 0.977}], "relg": [{"actual": 0.013, "flight_equiv": 273.57, "n": 2160, "pred": 0.008}, {"actual": 0.176, "flight_equiv": 23.11, "n": 182, "pred": 0.143}, {"actual": 0.287, "flight_equiv": 18.18, "n": 143, "pred": 0.246}, {"actual": 0.263, "flight_equiv": 17.4, "n": 137, "pred": 0.347}, {"actual": 0.412, "flight_equiv": 12.43, "n": 97, "pred": 0.449}, {"actual": 0.573, "flight_equiv": 11.34, "n": 89, "pred": 0.546}, {"actual": 0.602, "flight_equiv": 13.07, "n": 103, "pred": 0.642}, {"actual": 0.752, "flight_equiv": 13.84, "n": 109, "pred": 0.747}, {"actual": 0.85, "flight_equiv": 14.5, "n": 113, "pred": 0.846}, {"actual": 0.961, "flight_equiv": 58.56, "n": 462, "pred": 0.977}]}, "medium": {"promo": [{"actual": 0.012, "flight_equiv": 743.17, "n": 4459, "pred": 0.01}, {"actual": 0.131, "flight_equiv": 89.0, "n": 534, "pred": 0.139}, {"actual": 0.251, "flight_equiv": 71.0, "n": 426, "pred": 0.246}, {"actual": 0.334, "flight_equiv": 58.83, "n": 353, "pred": 0.342}, {"actual": 0.42, "flight_equiv": 44.0, "n": 264, "pred": 0.444}, {"actual": 0.534, "flight_equiv": 46.5, "n": 279, "pred": 0.545}, {"actual": 0.659, "flight_equiv": 47.83, "n": 287, "pred": 0.644}, {"actual": 0.77, "flight_equiv": 57.33, "n": 344, "pred": 0.747}, {"actual": 0.86, "flight_equiv": 63.17, "n": 379, "pred": 0.847}, {"actual": 0.976, "flight_equiv": 273.17, "n": 1639, "pred": 0.983}], "relg": [{"actual": 0.013, "flight_equiv": 760.0, "n": 4560, "pred": 0.01}, {"actual": 0.185, "flight_equiv": 80.0, "n": 480, "pred": 0.144}, {"actual": 0.285, "flight_equiv": 60.83, "n": 365, "pred": 0.24}, {"actual": 0.329, "flight_equiv": 53.17, "n": 319, "pred": 0.342}, {"actual": 0.407, "flight_equiv": 48.33, "n": 290, "pred": 0.442}, {"actual": 0.518, "flight_equiv": 50.83, "n": 305, "pred": 0.546}, {"actual": 0.637, "flight_equiv": 42.67, "n": 256, "pred": 0.646}, {"actual": 0.759, "flight_equiv": 51.17, "n": 307, "pred": 0.744}, {"actual": 0.81, "flight_equiv": 66.67, "n": 400, "pred": 0.847}, {"actual": 0.971, "flight_equiv": 280.33, "n": 1682, "pred": 0.98}]}, "small": {"promo": [{"actual": 0.013, "flight_equiv": 30.8, "n": 151, "pred": 0.011}, {"actual": 0.176, "flight_equiv": 3.4, "n": 17, "pred": 0.132}, {"actual": 0.222, "flight_equiv": 1.9, "n": 9, "pred": 0.252}, {"actual": 0.364, "flight_equiv": 2.3, "n": 11, "pred": 0.344}, {"actual": 0.4, "flight_equiv": 1.1, "n": 5, "pred": 0.416}, {"actual": 0.308, "flight_equiv": 2.65, "n": 13, "pred": 0.542}, {"actual": 0.688, "flight_equiv": 3.35, "n": 16, "pred": 0.627}, {"actual": 0.857, "flight_equiv": 1.5, "n": 7, "pred": 0.741}, {"actual": 0.917, "flight_equiv": 2.4, "n": 12, "pred": 0.831}, {"actual": 0.979, "flight_equiv": 19.6, "n": 95, "pred": 0.986}], "relg": [{"actual": 0.0, "flight_equiv": 46.55, "n": 227, "pred": 0.006}, {"actual": 0.2, "flight_equiv": 3.1, "n": 15, "pred": 0.151}, {"actual": 0.3, "flight_equiv": 2.0, "n": 10, "pred": 0.244}, {"actual": 0.273, "flight_equiv": 2.3, "n": 11, "pred": 0.343}, {"actual": 0.5, "flight_equiv": 1.2, "n": 6, "pred": 0.435}, {"actual": 0.5, "flight_equiv": 1.6, "n": 8, "pred": 0.552}, {"actual": 0.75, "flight_equiv": 1.7, "n": 8, "pred": 0.642}, {"actual": 0.6, "flight_equiv": 1.0, "n": 5, "pred": 0.732}, {"actual": 0.833, "flight_equiv": 2.55, "n": 12, "pred": 0.848}, {"actual": 1.0, "flight_equiv": 7.0, "n": 34, "pred": 0.979}]}}, "9": {"all": {"promo": [{"actual": 0.012, "flight_equiv": 1125.92, "n": 7259, "pred": 0.005}, {"actual": 0.15, "flight_equiv": 80.97, "n": 519, "pred": 0.142}, {"actual": 0.236, "flight_equiv": 71.59, "n": 453, "pred": 0.243}, {"actual": 0.371, "flight_equiv": 57.64, "n": 367, "pred": 0.346}, {"actual": 0.466, "flight_equiv": 47.78, "n": 305, "pred": 0.443}, {"actual": 0.493, "flight_equiv": 46.97, "n": 298, "pred": 0.545}, {"actual": 0.614, "flight_equiv": 50.41, "n": 324, "pred": 0.645}, {"actual": 0.756, "flight_equiv": 56.22, "n": 357, "pred": 0.746}, {"actual": 0.828, "flight_equiv": 61.56, "n": 390, "pred": 0.845}, {"actual": 0.976, "flight_equiv": 417.93, "n": 2609, "pred": 0.989}], "relg": [{"actual": 0.01, "flight_equiv": 1142.07, "n": 7342, "pred": 0.005}, {"actual": 0.153, "flight_equiv": 81.8, "n": 523, "pred": 0.142}, {"actual": 0.258, "flight_equiv": 66.41, "n": 422, "pred": 0.245}, {"actual": 0.359, "flight_equiv": 58.51, "n": 373, "pred": 0.343}, {"actual": 0.419, "flight_equiv": 47.54, "n": 303, "pred": 0.444}, {"actual": 0.514, "flight_equiv": 46.02, "n": 290, "pred": 0.547}, {"actual": 0.649, "flight_equiv": 52.63, "n": 333, "pred": 0.648}, {"actual": 0.693, "flight_equiv": 58.2, "n": 371, "pred": 0.744}, {"actual": 0.847, "flight_equiv": 59.7, "n": 379, "pred": 0.847}, {"actual": 0.982, "flight_equiv": 404.12, "n": 2545, "pred": 0.989}]}, "large": {"promo": [{"actual": 0.02, "flight_equiv": 285.27, "n": 2251, "pred": 0.005}, {"actual": 0.148, "flight_equiv": 18.84, "n": 149, "pred": 0.145}, {"actual": 0.27, "flight_equiv": 14.12, "n": 111, "pred": 0.243}, {"actual": 0.32, "flight_equiv": 12.36, "n": 97, "pred": 0.345}, {"actual": 0.472, "flight_equiv": 11.41, "n": 89, "pred": 0.446}, {"actual": 0.459, "flight_equiv": 9.36, "n": 74, "pred": 0.54}, {"actual": 0.646, "flight_equiv": 12.11, "n": 96, "pred": 0.643}, {"actual": 0.699, "flight_equiv": 11.79, "n": 93, "pred": 0.746}, {"actual": 0.793, "flight_equiv": 11.58, "n": 92, "pred": 0.849}, {"actual": 0.946, "flight_equiv": 68.16, "n": 535, "pred": 0.986}], "relg": [{"actual": 0.011, "flight_equiv": 287.76, "n": 2271, "pred": 0.005}, {"actual": 0.16, "flight_equiv": 18.23, "n": 144, "pred": 0.143}, {"actual": 0.299, "flight_equiv": 13.7, "n": 107, "pred": 0.246}, {"actual": 0.35, "flight_equiv": 12.66, "n": 100, "pred": 0.341}, {"actual": 0.468, "flight_equiv": 10.08, "n": 79, "pred": 0.444}, {"actual": 0.46, "flight_equiv": 7.99, "n": 63, "pred": 0.549}, {"actual": 0.662, "flight_equiv": 10.14, "n": 80, "pred": 0.644}, {"actual": 0.626, "flight_equiv": 12.68, "n": 99, "pred": 0.743}, {"actual": 0.832, "flight_equiv": 12.0, "n": 95, "pred": 0.851}, {"actual": 0.973, "flight_equiv": 69.77, "n": 549, "pred": 0.987}]}, "medium": {"promo": [{"actual": 0.008, "flight_equiv": 808.0, "n": 4848, "pred": 0.006}, {"actual": 0.152, "flight_equiv": 59.33, "n": 356, "pred": 0.141}, {"actual": 0.227, "flight_equiv": 55.17, "n": 331, "pred": 0.242}, {"actual": 0.395, "flight_equiv": 43.83, "n": 263, "pred": 0.346}, {"actual": 0.462, "flight_equiv": 34.67, "n": 208, "pred": 0.443}, {"actual": 0.502, "flight_equiv": 36.17, "n": 217, "pred": 0.546}, {"actual": 0.599, "flight_equiv": 37.0, "n": 222, "pred": 0.646}, {"actual": 0.772, "flight_equiv": 42.33, "n": 254, "pred": 0.746}, {"actual": 0.838, "flight_equiv": 48.33, "n": 290, "pred": 0.843}, {"actual": 0.984, "flight_equiv": 328.17, "n": 1969, "pred": 0.99}], "relg": [{"actual": 0.01, "flight_equiv": 805.17, "n": 4831, "pred": 0.005}, {"actual": 0.151, "flight_equiv": 61.67, "n": 370, "pred": 0.142}, {"actual": 0.242, "flight_equiv": 51.67, "n": 310, "pred": 0.245}, {"actual": 0.352, "flight_equiv": 44.0, "n": 264, "pred": 0.343}, {"actual": 0.409, "flight_equiv": 36.67, "n": 220, "pred": 0.444}, {"actual": 0.525, "flight_equiv": 36.83, "n": 221, "pred": 0.546}, {"actual": 0.649, "flight_equiv": 40.83, "n": 245, "pred": 0.65}, {"actual": 0.716, "flight_equiv": 44.67, "n": 268, "pred": 0.745}, {"actual": 0.855, "flight_equiv": 46.0, "n": 276, "pred": 0.846}, {"actual": 0.985, "flight_equiv": 325.5, "n": 1953, "pred": 0.989}]}, "small": {"promo": [{"actual": 0.006, "flight_equiv": 32.65, "n": 160, "pred": 0.005}, {"actual": 0.143, "flight_equiv": 2.8, "n": 14, "pred": 0.141}, {"actual": 0.182, "flight_equiv": 2.3, "n": 11, "pred": 0.249}, {"actual": 0.143, "flight_equiv": 1.45, "n": 7, "pred": 0.341}, {"actual": 0.5, "flight_equiv": 1.7, "n": 8, "pred": 0.435}, {"actual": 0.571, "flight_equiv": 1.45, "n": 7, "pred": 0.57}, {"actual": 0.667, "flight_equiv": 1.3, "n": 6, "pred": 0.647}, {"actual": 0.9, "flight_equiv": 2.1, "n": 10, "pred": 0.746}, {"actual": 0.875, "flight_equiv": 1.65, "n": 8, "pred": 0.874}, {"actual": 0.99, "flight_equiv": 21.6, "n": 105, "pred": 0.994}], "relg": [{"actual": 0.0, "flight_equiv": 49.15, "n": 240, "pred": 0.003}, {"actual": 0.111, "flight_equiv": 1.9, "n": 9, "pred": 0.136}, {"actual": 0.4, "flight_equiv": 1.05, "n": 5, "pred": 0.234}, {"actual": 0.667, "flight_equiv": 1.85, "n": 9, "pred": 0.362}, {"actual": 0.667, "flight_equiv": 1.2, "n": 6, "pred": 0.563}, {"actual": 0.5, "flight_equiv": 1.65, "n": 8, "pred": 0.633}, {"actual": 0.75, "flight_equiv": 1.7, "n": 8, "pred": 0.832}, {"actual": 1.0, "flight_equiv": 8.85, "n": 43, "pred": 0.994}]}}};
+
+// ── Season outlook charts ──────────────────────────────────────────
+(function() {
+  const slider  = document.getElementById('week-slider');
+  const display = document.getElementById('week-display');
+  const infoEl  = document.getElementById('week-data-info');
+  const flightSizeFilter = document.getElementById('flight-size-filter');
+  const dpr = window.devicePixelRatio || 1;
+  const W = 400, H = 280;
+  const PAD = { top: 20, right: 20, bottom: 44, left: 50 };
+  const cw = W - PAD.left - PAD.right;
+  const ch = H - PAD.top - PAD.bottom;
+
+  function setup(id) {
+    const c = document.getElementById(id);
+    c.width  = W * dpr; c.height = H * dpr;
+    c.style.width  = W + 'px'; c.style.height = H + 'px';
+    const ctx = c.getContext('2d'); ctx.scale(dpr, dpr);
+    return { canvas: c, ctx };
+  }
+
+  const promo = setup('promo-canvas');
+  const relg  = setup('relg-canvas');
+
+  function px(x, y) { return [PAD.left + x * cw, PAD.top + (1 - y) * ch]; }
+
+  function drawChart({ canvas, ctx }, points, fillColor, glowColor) {
+    ctx.clearRect(0, 0, W, H);
+
+    // Grid lines
+    ctx.strokeStyle = 'rgba(38,61,41,0.08)'; ctx.lineWidth = 1;
+    for (let v = 0; v <= 10; v++) {
+      const t = v / 10;
+      ctx.beginPath(); ctx.moveTo(...px(t, 0)); ctx.lineTo(...px(t, 1)); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(...px(0, t)); ctx.lineTo(...px(1, t)); ctx.stroke();
+    }
+
+    // ±0.1 confidence band
+    ctx.fillStyle = 'rgba(35,68,43,0.05)';
+    ctx.beginPath(); ctx.moveTo(...px(0, 0.1));
+    for (let t = 0; t <= 1; t += 0.01) ctx.lineTo(...px(t, Math.min(1, t + 0.1)));
+    ctx.lineTo(...px(1, 1)); ctx.lineTo(...px(1, 0.9));
+    for (let t = 1; t >= 0; t -= 0.01) ctx.lineTo(...px(t, Math.max(0, t - 0.1)));
+    ctx.closePath(); ctx.fill();
+
+    // Diagonal
+    ctx.strokeStyle = 'rgba(35,68,43,0.35)'; ctx.setLineDash([6, 4]); ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(...px(0, 0)); ctx.lineTo(...px(1, 1)); ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Axes
+    ctx.strokeStyle = 'rgba(38,61,41,0.3)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(...px(0, 0)); ctx.lineTo(...px(1, 0)); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(...px(0, 0)); ctx.lineTo(...px(0, 1)); ctx.stroke();
+
+    // Axis tick labels
+    ctx.fillStyle = '#5f695f'; ctx.font = '10px Georgia, serif';
+    ctx.textAlign = 'center';
+    for (let v = 0; v <= 10; v += 2) {
+      const t = v / 10;
+      const [x, y] = px(t, 0);
+      ctx.fillText((t * 100).toFixed(0) + '%', x, y + 16);
+    }
+    ctx.textAlign = 'right';
+    for (let v = 0; v <= 10; v += 2) {
+      const t = v / 10;
+      const [x, y] = px(0, t);
+      ctx.fillText((t * 100).toFixed(0) + '%', x - 5, y + 3);
+    }
+    ctx.save(); ctx.translate(12, PAD.top + ch / 2); ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = 'center'; ctx.fillText('Actual rate', 0, 0); ctx.restore();
+    ctx.textAlign = 'center';
+    ctx.fillText('Predicted probability', PAD.left + cw / 2, H - 5);
+
+    if (!points || !points.length) {
+      ctx.fillStyle = 'rgba(95,105,95,0.5)'; ctx.font = '12px Georgia, serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('No data for this flight size', W / 2, H / 2);
+      ctx.textBaseline = 'alphabetic';
+      return;
+    }
+
+    const maxN = Math.max(...points.map(p => p.n), 1);
+    const minR = 5, maxR = 16;
+
+    for (const pt of points) {
+      const [cx, cy] = px(pt.pred, pt.actual);
+      const r = minR + (pt.n / maxN) * (maxR - minR);
+      const grd = ctx.createRadialGradient(cx, cy, 0, cx, cy, r * 1.8);
+      grd.addColorStop(0, glowColor); grd.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.beginPath(); ctx.arc(cx, cy, r * 1.8, 0, Math.PI * 2);
+      ctx.fillStyle = grd; ctx.fill();
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = fillColor; ctx.fill();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke();
+    }
+  }
+
+  function makeTooltip(canvas, tooltipEl, getPoints) {
+    canvas.addEventListener('mousemove', e => {
+      const rect = canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      const points = getPoints();
+      if (!points || !points.length) { tooltipEl.style.opacity = '0'; return; }
+      const maxN = Math.max(...points.map(p => p.n), 1);
+      let hit = null;
+      for (const pt of points) {
+        const [cx, cy] = px(pt.pred, pt.actual);
+        const r = 5 + (pt.n / maxN) * 11 + 4;
+        if (Math.hypot(mx - cx, my - cy) < r) { hit = pt; break; }
+      }
+      if (hit) {
+        tooltipEl.style.opacity = '1';
+        tooltipEl.innerHTML = `<strong>${(hit.pred*100).toFixed(0)}% predicted</strong> -> ${(hit.actual*100).toFixed(1)}% actual<br><span style="color:var(--muted)">${hit.n.toLocaleString()} team-seasons</span>`;
+        const tw = tooltipEl.offsetWidth, th = tooltipEl.offsetHeight;
+        let lx = mx + 14, ly = my - th / 2;
+        if (lx + tw > W) lx = mx - tw - 14;
+        tooltipEl.style.left = lx + 'px'; tooltipEl.style.top = ly + 'px';
+      } else {
+        tooltipEl.style.opacity = '0';
+      }
+    });
+    canvas.addEventListener('mouseleave', () => { tooltipEl.style.opacity = '0'; });
+  }
+
+  let currentWeek = 0;
+  makeTooltip(promo.canvas, document.getElementById('promo-tooltip'), () => {
+    return getFlightSizeWeekData(currentWeek).promo;
+  });
+  makeTooltip(relg.canvas,  document.getElementById('relg-tooltip'), () => {
+    return getFlightSizeWeekData(currentWeek).relg;
+  });
+
+  slider.addEventListener('input', () => {
+    currentWeek = parseInt(slider.value, 10);
+    display.textContent = currentWeek;
+    updateFlightSizeCharts(currentWeek);
+  });
+
+  flightSizeFilter.addEventListener('change', () => {
+    updateFlightSizeCharts(currentWeek);
+  });
+
+  function getFlightSizeWeekData(week) {
+    const sizeKey = flightSizeFilter.value || 'all';
+    const weekData = (SEASON_CAL[String(week)] || {})[sizeKey] || { promo: [], relg: [] };
+    return {
+      promo: Array.isArray(weekData.promo) ? weekData.promo : [],
+      relg: Array.isArray(weekData.relg) ? weekData.relg : [],
+    };
+  }
+
+  function updateFlightSizeCharts(week) {
+    const data = getFlightSizeWeekData(week);
+    drawChart(promo, data.promo, '#237744', 'rgba(35,119,68,0.22)');
+    drawChart(relg,  data.relg,  '#a63f35', 'rgba(166,63,53,0.22)');
+    const np = data.promo.reduce((s, p) => s + p.n, 0);
+    const nr = data.relg.reduce((s, p) => s + p.n, 0);
+    const selectedLabel = flightSizeFilter.options[flightSizeFilter.selectedIndex].text;
+    infoEl.textContent = `${np.toLocaleString()} promo / ${nr.toLocaleString()} relg team-seasons - ${selectedLabel}`;
+  }
+
+  updateFlightSizeCharts(0);
+})();
+
+// ── Bucket bar chart ───────────────────────────────────────────────
+(function() {
+  const grid = document.getElementById('bucket-grid');
+  if (!CAL_POINTS.length) return;
+  const maxN = Math.max(...CAL_POINTS.map(p => p.n));
+  const MAX_H = 68;
+  for (const pt of CAL_POINTS) {
+    const h = Math.max(3, Math.round((pt.n / maxN) * MAX_H));
+    const wrap = document.createElement('div');
+    wrap.className = 'bucket-bar-wrap';
+    wrap.title = `${(pt.pred*100).toFixed(0)}% bucket · ${pt.n.toLocaleString()} games`;
+    const bar = document.createElement('div');
+    bar.className = 'bucket-bar'; bar.style.height = h + 'px';
+    const lbl = document.createElement('div');
+    lbl.className = 'bucket-label'; lbl.textContent = (pt.pred*100).toFixed(0);
+    wrap.appendChild(bar); wrap.appendChild(lbl);
+    grid.appendChild(wrap);
+  }
+})();
+</script>
+</body>
+</html>
